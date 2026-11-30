@@ -187,6 +187,25 @@ class JoinAndBrowseTest {
         find(By.text("Search Archive"))
         assertTrue("still in the archive", !has(By.text("Wiki")))
         keep("15-archive-after")
+
+        // A tab closed here goes to the archive too, for the other devices
+        // to bring back.
+        tap(By.desc("Done"))
+        val link = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("$server/demo/ads"))
+            .setPackage(context.packageName)
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(link)
+        find(By.textStartsWith("The ad"), 30_000)
+        tap(By.desc("Tabs"))
+        find(By.text("OPEN HERE"))
+        // The newest tab is the first of those open here.
+        tap(By.desc("Close"))
+        tap(By.desc("Settings"))
+        tap(By.text("Archive…"))
+        find(By.text("Search Archive"))
+        find(By.text("Content blocking"))
+        keep("16-closed-here")
     }
 
     /** On a tablet the sidebar stays beside the page. */

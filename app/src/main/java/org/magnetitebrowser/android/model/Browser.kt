@@ -183,14 +183,32 @@ class Browser(
         addressAsked++
     }
 
-    fun close(tab: Tab) {
+    /**
+     * Close `tab`. With `archived` it goes to the chain's archive, where
+     * every device can bring it back; not when it only moves elsewhere.
+     */
+    fun close(tab: Tab, archived: Boolean = true) {
+        if (archived) archive(tab)
         tabs = tabs.filter { it.id != tab.id }
         drop(tab.id)
         if (front == tab.id) front = null
         save()
     }
 
-    fun closeAll(space: Space) = tabs(space).forEach(::close)
+    /**
+     * A record of `tab` in the chain's archive. None for a tab of a space
+     * that keeps nothing or is the phone's own, none while Settings keeps
+     * the open tabs from the other devices, and none for a tab that shows a
+     * sidebar item: the item stays.
+     */
+    private fun archive(tab: Tab) {
+        if (!sync.joined || !sync.sharesTabs || tab.origin != null) return
+        val space = sync.sidebar?.spaces?.firstOrNull { it.id == tab.space } ?: return
+        if (space.ephemeral || !(tab.url.startsWith("https://") || tab.url.startsWith("http://"))) return
+        change { it.archiveClosed(tab.id, space.id, tab.url, tab.title) }
+    }
+
+    fun closeAll(space: Space) = tabs(space).forEach { close(it) }
 
     // Other devices
 
@@ -206,7 +224,7 @@ class Browser(
      * desktop opened it.
      */
     fun sendToDesktop(tab: Tab) {
-        close(tab)
+        close(tab, archived = false)
         sent = listOf(tab) + sent
         save()
         scope.launch { shareTabs() }
@@ -265,7 +283,7 @@ class Browser(
         repeat(2) {
             val taken = sync.exchange(listed()).toSet()
             if (taken.isEmpty()) return
-            tabs.filter { it.id in taken }.forEach(::close)
+            tabs.filter { it.id in taken }.forEach { close(it, archived = false) }
             sent = sent.filter { it.id !in taken }
             save()
         }

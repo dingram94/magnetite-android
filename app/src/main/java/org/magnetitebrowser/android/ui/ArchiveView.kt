@@ -52,7 +52,7 @@ fun ArchiveView(browser: Browser, onDone: () -> Unit) {
             closed.isNotEmpty() -> {}
             words.isNotEmpty() -> Hint("No archived tab matches “$words”.")
             !browser.sync.joined -> Hint("With sync on, the tabs you close on your devices show here.")
-            else -> Hint("Tabs closed on your desktop, and pinned tabs and favorites you remove, show here.")
+            else -> Hint("Tabs closed on your devices, and pinned tabs and favorites you remove, show here.")
         }
         for (tab in closed) {
             ArchivedRow(
@@ -61,7 +61,9 @@ fun ArchiveView(browser: Browser, onDone: () -> Unit) {
                     // Back among the Today tabs of its space, for the whole
                     // chain, and open here.
                     browser.change { it.restore(tab.id) }
-                    browser.open(tab.url)
+                    // Shown as the Today tab it is again: closing it here
+                    // keeps that one.
+                    browser.open(tab.url, origin = tab.id)
                     onDone()
                 },
                 onRemove = { browser.change { it.forgetArchived(tab.id) } },

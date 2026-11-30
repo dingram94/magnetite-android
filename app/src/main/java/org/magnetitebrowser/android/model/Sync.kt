@@ -20,6 +20,7 @@ import uniffi.magnetite_mobile_core.cachedArchive
 import uniffi.magnetite_mobile_core.addFavorite
 import uniffi.magnetite_mobile_core.exchange
 import uniffi.magnetite_mobile_core.forget
+import uniffi.magnetite_mobile_core.archiveClosed
 import uniffi.magnetite_mobile_core.forgetArchived
 import uniffi.magnetite_mobile_core.join as joinChain
 import uniffi.magnetite_mobile_core.newSpace
@@ -181,6 +182,12 @@ class Sync(context: Context) {
     /** Remove archived tab `item` from the archive for good. */
     suspend fun forgetArchived(item: String) = change {
         forgetArchived(it, item)
+        cached(it)
+    }
+
+    /** A tab closed here goes to the chain's archive. */
+    suspend fun archiveClosed(id: String, space: String, url: String, title: String) = change {
+        archiveClosed(it, space, id, url, title)
         cached(it)
     }
 
