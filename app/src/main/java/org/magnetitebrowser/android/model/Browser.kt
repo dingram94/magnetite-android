@@ -199,12 +199,14 @@ class Browser(
      * A record of `tab` in the chain's archive. None for a tab of a space
      * that keeps nothing or is the phone's own, none while Settings keeps
      * the open tabs from the other devices, and none for a tab that shows a
-     * sidebar item: the item stays.
+     * sidebar item: the item stays. None either for a page that is no web
+     * page: the tab keeps the last web address it had, so its loaded page
+     * says.
      */
     private fun archive(tab: Tab) {
         if (!sync.joined || !sync.sharesTabs || tab.origin != null) return
         val space = sync.sidebar?.spaces?.firstOrNull { it.id == tab.space } ?: return
-        if (space.ephemeral || !(tab.url.startsWith("https://") || tab.url.startsWith("http://"))) return
+        if (space.ephemeral || !Address.isWeb(pages[tab.id]?.url ?: tab.url)) return
         change { it.archiveClosed(tab.id, space.id, tab.url, tab.title) }
     }
 
