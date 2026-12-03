@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import org.magnetitebrowser.android.web.WebPage
+import uniffi.magnetite_mobile_core.Archived
 import uniffi.magnetite_mobile_core.DeviceTab
 import uniffi.magnetite_mobile_core.Page
 import uniffi.magnetite_mobile_core.Space
@@ -251,6 +252,23 @@ class Browser(
     fun change(make: suspend (Sync) -> Unit) {
         scope.launch {
             make(sync)
+            shareTabs()
+        }
+    }
+
+    /**
+     * Bring archived tab `tab` back as a Today tab of its space, for the
+     * whole chain, and open its address here in that space, with that
+     * space's profile. The core knows the space (the first one when its own
+     * is gone), so it opens once the core has made the change; in the space
+     * in front when the change failed. Always a new tab: one still open from
+     * the item may show another page by now.
+     */
+    fun restore(tab: Archived) {
+        scope.launch {
+            sync.restore(tab.id)
+            val space = sync.sidebar?.spaces?.firstOrNull { space -> space.today.any { it.id == tab.id } }
+            if (space != null) open(tab.url, origin = tab.id, space = space.id) else open(tab.url)
             shareTabs()
         }
     }
