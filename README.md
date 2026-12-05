@@ -34,8 +34,8 @@ scripts/core.sh              # builds the core into core/ (again after the core 
 
 The UI tests join a demo chain. `JoinAndBrowseTest` opens a page from it;
 one of its tests runs on a phone, the other on a tablet (a screen at least
-720 dp wide). `OrganizingTest` (a phone) holds and moves rows of the
-sidebar and goes through the settings. `OpenLinkTest` hands the app web
+720 dp wide). `OrganizingTest` (a phone) holds and moves tiles of the
+sidebar, opens a folder's sheet and goes through the settings. `OpenLinkTest` hands the app web
 links, as other apps do. Start the demo server and an emulator or device,
 then:
 
@@ -73,22 +73,32 @@ sidebar the device asked for (pin, favorite, new space, rename, remove).
   (`Address`) and offers while typing (`Suggestions`), the text size chosen
   for a site (`SiteZoom`), links without tracking parameters (`Links`), a
   pinned tree's rows moved (`PinnedTree`), site icons (`Favicons`: kept
-  when a page of the site was loaded here; a row never contacts a site).
+  when a page of the site was loaded here; a row never contacts a site),
+  pictures of the open pages for their tabs' cards (`Snapshots`: taken
+  while a page is on screen, kept in the cache until its tab closes, a
+  private tab's in memory only).
 - `web/`: one tab's web view and its state.
-- `ui/`: the page with its bars (`Bars.kt`: the site's menu, the page's
-  menu, a swipe along the bar to the tab beside the one in front), the
-  sidebar (a page per space, swiped through as on the desktop; `SpaceIcon`
-  draws the desktop's space icons), the library (bookmarks of all spaces,
+- `ui/`: the page with its bars (`Bars.kt`: the way to the site's sheet at
+  the address and to the tab's sheet, a swipe along the bar to the tab
+  beside the one in front), the sheets from below (`Sheets.kt`: what can be
+  done with the tab, how the site is shown, the spaces by name, what a
+  pinned folder holds), the sidebar (a page per space, swiped through as on
+  the desktop; `SpaceIcon` draws the desktop's space icons), the library (bookmarks of all spaces,
   history, archive, downloads), joining (by typing the 24 words or by
   scanning the QR code a computer shows beside them), and the settings: a
   list of sections to search, each a page, in the groups and by the names
   the desktop has them under, with a page per space and its pinned tabs,
   the favorites of all profiles in their one order, the bookmarks by space,
-  and the sites that keep something here. In the sidebar, a favorite, a
-  pinned row or a tab that is held lifts and shows its menu; moved, it is
-  carried and the others make room (`SidebarDrag.kt`). On a wide screen
-  (tablet) the sidebar is a column beside the page; on a narrow one it is
-  the start page and a sheet, and the bar floats over the page's bottom.
+  and the sites that keep something here. A space's page of the sidebar has
+  its favorites in a row that stays, its pinned pages and folders as tiles
+  (a folder opens a sheet with what it holds), the other devices' tabs in a
+  line, and last the tabs open here as cards with a picture of their page,
+  under a heading that stays in view; from the bar's Tabs button it opens
+  at the cards. A pinned tile or a card that is held lifts and shows its
+  menu; moved, it is carried and the others make room, and a folder takes a
+  tile let go over it (`SidebarDrag.kt`). On a wide screen (tablet) the
+  sidebar is a column beside the page; on a narrow one it is the start page
+  and a sheet, and the bar floats over the page's bottom.
 - `core/`: generated, not in the repository.
 
 Each profile of the chain is a profile of the web engine, so spaces keep

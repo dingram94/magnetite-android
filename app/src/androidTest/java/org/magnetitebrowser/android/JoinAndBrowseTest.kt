@@ -52,25 +52,50 @@ class JoinAndBrowseTest {
         // The steps are those of the narrow layout: the sidebar is a sheet.
         assumeTrue(!wide)
         join()
-        // The chain's first space, with its favorites and pinned tree.
-        assertTrue(has(By.text("MDN Web Docs")))
+        // The chain's first space: its favorites in a row, its pinned
+        // pages and folders as tiles, the other devices' tabs in a line.
+        assertTrue(has(By.text("Magnetite")))
+        assertTrue(has(By.text("Reading")))
+        assertTrue(has(By.text("On Your Other Devices")))
         keep("1-home-space")
 
-        // A folded folder hides what is in it, at every depth.
+        // A folder's tile opens a sheet with what it holds; a folder
+        // inside shows in the same sheet, with the way back above its name.
         tap(By.text("Reading"))
-        assertTrue(device.wait(Until.gone(By.text("MDN Web Docs")), 5_000))
+        find(By.text("Rust"))
+        keep("1-folder")
+        tap(By.text("Later"))
+        find(By.text("MDN Web Docs"))
+        assertTrue(device.wait(Until.gone(By.text("Rust")), 5_000))
         tap(By.text("Reading"))
+        find(By.text("Rust"))
+        device.pressBack()
+        assertTrue(device.wait(Until.gone(By.text("Rust")), 5_000))
 
-        // A space's icon below shows its page; swiping goes back to the one before.
-        tap(By.res("space.space-work"))
+        // The other devices' tabs are listed at a tap.
+        tap(By.text("On Your Other Devices"))
+        find(By.text("Example Domain"))
+        tap(By.text("On Your Other Devices"))
+
+        // The space's name lists the spaces by name, with what each holds.
+        tap(By.text("Home"))
+        find(By.text("Spaces"))
+        find(By.text("New Space"))
+        keep("2-spaces")
+        tap(By.res("spaces.space-work"))
         find(By.text("magnetite"))
         // Once the pages have stopped moving, the first space's is gone.
-        assertTrue(device.wait(Until.gone(By.text("Wikipedia")), 5_000))
+        assertTrue(device.wait(Until.gone(By.desc("Wikipedia")), 5_000))
         keep("2-work-space")
+        // A space's icon below shows its page too; swiping goes back to the one before.
+        tap(By.res("space.space-home"))
+        find(By.desc("Wikipedia"))
+        tap(By.res("space.space-work"))
+        find(By.text("magnetite"))
         device.swipe(device.displayWidth / 5, device.displayHeight / 2, device.displayWidth * 4 / 5, device.displayHeight / 2, 10)
-        find(By.text("Wikipedia"))
+        find(By.desc("Wikipedia"))
 
-        tap(By.text("Example"))
+        tap(By.desc("Example"))
         find(By.textContains("Learn more"), 30_000)
         assertTrue(has(By.text("example.org")))
         keep("3-page")
@@ -83,8 +108,16 @@ class JoinAndBrowseTest {
         assertTrue(device.wait(Until.gone(By.text("Open in Background")), 5_000))
         assertTrue(has(By.text("example.org")))
 
-        // Find on Page takes the bar's place and counts the matches.
+        // The site's sheet, at the address: the text size changes step by
+        // step while the sheet stays, and a tap on the size takes it back.
         tap(By.desc("Site Settings"))
+        find(By.text("Request Desktop Site"))
+        tap(By.desc("Larger Text"))
+        find(By.text("110 %"))
+        keep("3-site-sheet")
+        tap(By.text("110 %"))
+        find(By.text("100 %"))
+        // Find on Page takes the bar's place and counts the matches.
         tap(By.text("Find on Page"))
         find(By.res("find")).text = "Example"
         find(By.textStartsWith("1 of"))
@@ -101,7 +134,7 @@ class JoinAndBrowseTest {
         assertTrue(device.wait(Until.gone(By.text("PINNED")), 5_000))
         find(By.text("rust-lang.org"), 30_000)
 
-        // The tabs are listed as open here, in the space they were opened
+        // The tabs are open here as cards, in the space they were opened
         // from, the one opened behind too.
         tap(By.desc("Tabs"))
         find(By.text("OPEN HERE"))
@@ -122,7 +155,7 @@ class JoinAndBrowseTest {
         keep("6-taken-over")
 
         // A site whose page was loaded here shows its icon from then on.
-        tap(By.text("Wikipedia"))
+        tap(By.desc("Wikipedia"))
         find(By.textContains("wikipedia.org"), 30_000)
         Thread.sleep(6_000)
         tap(By.desc("Tabs"))
@@ -134,12 +167,13 @@ class JoinAndBrowseTest {
         // goes as soon as the phone wrote them into the chain.
         tap(By.desc("Done"))
         tap(By.desc("More"))
-        find(By.text("Pin in “Home”"))
-        keep("8-page-menu")
-        tap(By.text("Pin in “Home”"))
+        find(By.text("Pin"))
+        find(By.text("Close Tab"))
+        keep("8-tab-sheet")
+        tap(By.text("Pin"))
         tap(By.desc("Tabs"))
         assertTrue(device.wait(Until.gone(By.desc("Waiting to sync")), 10_000))
-        find(By.text("Wikipedia")).longClick()
+        find(By.desc("Wikipedia")).longClick()
         find(By.text("Rename…"))
         keep("9-holding")
         tap(By.text("Rename…"))
@@ -148,7 +182,7 @@ class JoinAndBrowseTest {
         // The button, not the dialog's title.
         tap(By.clickable(true).hasDescendant(By.text("Rename")))
         assertTrue(device.wait(Until.gone(By.res("name")), 5_000))
-        find(By.text("Wiki"))
+        find(By.desc("Wiki"))
         assertTrue(device.wait(Until.gone(By.desc("Waiting to sync")), 10_000))
         keep("11-written")
 
@@ -163,7 +197,7 @@ class JoinAndBrowseTest {
         Thread.sleep(2_000)
         leaveSettings()
         tap(By.desc("Tabs"))
-        find(By.text("Wiki"))
+        find(By.desc("Wiki"))
         assertTrue(device.wait(Until.gone(By.desc("Waiting to sync")), 10_000))
         assertTrue(has(By.text("Wikipedia, the free encyclopedia")))
         keep("12-made")
@@ -172,13 +206,13 @@ class JoinAndBrowseTest {
         // there brings it back as a tab and takes it out of the archive.
         // It comes back in its own space (Home, the first of its profile's),
         // also when another space is in front.
-        find(By.text("Wiki")).longClick()
+        find(By.desc("Wiki")).longClick()
         tap(By.text("Remove from Favorites"))
-        assertTrue(device.wait(Until.gone(By.text("Wiki")), 5_000))
+        assertTrue(device.wait(Until.gone(By.desc("Wiki")), 5_000))
         assertTrue(device.wait(Until.gone(By.desc("Waiting to sync")), 10_000))
         // The sheet over a page is a window of its own, without test tags.
         tap(By.desc("Work"))
-        find(By.text("GitHub"))
+        find(By.desc("GitHub"))
         tapShown(By.desc("Library"))
         tap(By.text("Archive"))
         find(By.text("Search Archive"))
@@ -188,7 +222,7 @@ class JoinAndBrowseTest {
         find(By.textContains("wikipedia.org"), 30_000)
         keep("14-brought-back")
         tap(By.desc("Tabs"))
-        find(By.text("OpenStreetMap"))
+        find(By.desc("OpenStreetMap"))
         assertTrue(device.wait(Until.gone(By.desc("Waiting to sync")), 10_000))
         tap(By.desc("Library"))
         tap(By.text("Archive"))
@@ -231,16 +265,28 @@ class JoinAndBrowseTest {
         keep("tablet-2-suggestions")
 
         // Picking a page from the sidebar ends the typing.
-        tap(By.text("Example"))
+        tap(By.desc("Example"))
         find(By.textContains("Learn more"), 30_000)
         assertTrue(device.wait(Until.gone(By.text("rust-lang.org · Home")), 5_000))
-        // The page is open and the sidebar still there, listing it.
-        assertTrue(has(By.text("Wikipedia")))
+        // The page is open and the sidebar still there, with its card.
+        assertTrue(has(By.desc("Wikipedia")))
         assertTrue(has(By.text("OPEN HERE")))
+        Thread.sleep(1_500)
         keep("tablet-3-page")
 
+        // The tab's sheet and the site's, as on a phone.
+        tap(By.desc("More"))
+        find(By.text("Duplicate Tab"))
+        keep("tablet-5-tab-sheet")
+        device.pressBack()
+        tap(By.desc("Site Settings"))
+        find(By.text("Request Desktop Site"))
+        keep("tablet-6-site-sheet")
+        device.pressBack()
+        assertTrue(device.wait(Until.gone(By.text("Request Desktop Site")), 5_000))
+
         tap(By.desc("Sidebar"))
-        assertTrue(device.wait(Until.gone(By.text("Wikipedia")), 5_000))
+        assertTrue(device.wait(Until.gone(By.desc("Wikipedia")), 5_000))
         keep("tablet-4-sidebar-hidden")
     }
 
@@ -251,7 +297,7 @@ class JoinAndBrowseTest {
         find(By.res("join.words")).text = words
         // The button takes a moment to see that the words are complete.
         find(By.res("join.go").enabled(true)).click()
-        find(By.text("Wikipedia"), 15_000)
+        find(By.desc("Wikipedia"), 15_000)
     }
 
     /** Out of a page of the settings: back to their first page, and "Done" there. */

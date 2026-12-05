@@ -236,7 +236,15 @@ private fun Narrow(browser: Browser, page: WebPage?, sidebar: Sidebar, onDownloa
         // One bar for the page and the start page, outside what switches
         // between them: with a bar each, switching would lose what it holds
         // (the keyboard, the text typed).
-        PhoneBar(browser, page, address, swipe, onSidebar = { sheetShown = true }, onDownloads, Modifier.align(Alignment.BottomCenter))
+        PhoneBar(
+            browser, page, address, swipe,
+            onSidebar = {
+                // The sidebar comes up over the page: its card shows it as it is now.
+                browser.snapshot()
+                sheetShown = true
+            },
+            onDownloads, Modifier.align(Alignment.BottomCenter),
+        )
     }
     if (sheetShown) {
         ModalBottomSheet(
@@ -244,7 +252,8 @@ private fun Narrow(browser: Browser, page: WebPage?, sidebar: Sidebar, onDownloa
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = MaterialTheme.colorScheme.background,
         ) {
-            sidebar(WindowInsets(0)) { sheetShown = false }
+            // A sheet is a window of its own: its tags need saying again for UI tests.
+            Box(Modifier.semantics { testTagsAsResourceId = true }) { sidebar(WindowInsets(0)) { sheetShown = false } }
         }
     }
 }

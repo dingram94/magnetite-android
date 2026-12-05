@@ -4,15 +4,16 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.webkit.CookieManager
 import android.webkit.WebStorage
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 import androidx.core.net.toUri
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
@@ -72,6 +73,7 @@ class Browser(
     val blocker = ContentBlocker(activity, sync.prefs, scope)
     val downloads = Downloads(activity, scope)
     val links = Links(sync.prefs)
+    val snapshots = Snapshots(activity)
     private val zoom = SiteZoom(sync.prefs)
     var tabs by mutableStateOf(listOf<Tab>())
         private set
@@ -116,6 +118,7 @@ class Browser(
             front = saved.optString("front").ifEmpty { null }
             spaceId = saved.getString("space")
         }
+        snapshots.keepOnly(tabs.map { it.id }.toSet())
         settle()
     }
 
@@ -164,6 +167,7 @@ class Browser(
         val tab = Tab(space = space, url = url, origin = origin)
         tabs = listOf(tab) + tabs
         if (!inBackground) {
+            snapshot()
             arrival = 0
             front = tab.id
             spaceId = tab.space
@@ -197,6 +201,7 @@ class Browser(
     fun show(tab: Tab) = show(tab, 0)
 
     private fun show(tab: Tab, from: Int) {
+        if (front != tab.id) snapshot()
         arrival = from
         spaceId = tab.space
         front = tab.id
@@ -230,6 +235,9 @@ class Browser(
         if (tab.space == space.id || tabs.none { it.id == tab.id }) return
         tabs = tabs.map { if (it.id == tab.id) it.copy(space = space.id, origin = null) else it }
         drop(tab.id)
+        // Its page loads again there: no picture of it as it was, which a
+        // private space must not leave in the cache either.
+        snapshots.forget(tab.id)
         // The tab on screen stays on screen, in its new space.
         if (front == tab.id) spaceId = space.id
         save()
@@ -256,6 +264,7 @@ class Browser(
 
     /** Back to the sidebar; the tab stays open. */
     fun showSidebar() {
+        snapshot()
         front = null
         save()
     }
@@ -282,6 +291,7 @@ class Browser(
         if (archived) archive(tab)
         tabs = tabs.filter { it.id != tab.id }
         drop(tab.id)
+        snapshots.forget(tab.id)
         if (front == tab.id) front = null
         save()
     }
@@ -478,6 +488,13 @@ class Browser(
                 // private page's links stay private.
                 page.opensTab = { url, behind -> open(url, inBackground = behind, space = space.id) }
                 page.closes = { tabs.firstOrNull { it.id == tab.id }?.let(::close) }
+                // Loaded, and a moment later drawn: its picture for the tab's card.
+                page.finished = {
+                    scope.launch {
+                        delay(600)
+                        if (front == tab.id) snapshot()
+                    }
+                }
                 // Private spaces leave no history, as on the desktop.
                 if (!space.ephemeral) {
                     page.visited = history::visit
@@ -574,6 +591,14 @@ class Browser(
     /** When the system wants memory back, only the page in front stays loaded. */
     fun unloadHidden() {
         pages.keys.filter { it != front }.forEach(::drop)
+        snapshots.unload()
+    }
+
+    /** A picture of the page on screen, for its tab's card in the sidebar. */
+    fun snapshot() {
+        val tab = frontTab ?: return
+        val page = pages[tab.id] ?: return
+        if (page.failure == null && page.painted) snapshots.take(page.view, tab.id, kept = !isPrivate(tab))
     }
 
     private fun save() {

@@ -67,6 +67,12 @@ class MainActivity : ComponentActivity(), WebPage.Host {
         browser.blocker.refreshIfDue()
     }
 
+    override fun onPause() {
+        super.onPause()
+        // Before the app leaves the screen: the page as it was left.
+        browser.snapshot()
+    }
+
     override fun onStop() {
         super.onStop()
         browser.shareTabsSoon()

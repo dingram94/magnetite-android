@@ -55,7 +55,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
@@ -64,10 +63,8 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -76,7 +73,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -101,7 +97,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -344,14 +339,13 @@ private fun SwipedAddress(
     address: AddressState,
     swipe: BarSwipe,
     modifier: Modifier = Modifier,
-    reversed: Boolean = true,
     ground: @Composable (field: @Composable () -> Unit) -> Unit,
 ) {
     Box(modifier.onSizeChanged { swipe.slot = it.width.toFloat() }) {
         ground {
             val pull = swipe.pull
             Box(Modifier.clip(CircleShape)) {
-                AddressField(browser, page, address, Modifier.graphicsLayer { translationX = pull }, reversed)
+                AddressField(browser, page, address, Modifier.graphicsLayer { translationX = pull })
                 val next = when {
                     pull == 0f -> null
                     else -> browser.neighbour(newer = pull < 0)?.let { Address.site(it.url) } ?: "New Tab".takeIf { pull < 0 }
@@ -390,37 +384,23 @@ private fun SiteLabel(page: WebPage) {
 
 /**
  * The way to the sidebar: the number of tabs open in the space in front, in
- * its colour. Held, it offers a new tab and closing the one in front, or
- * all of the space.
+ * its colour. A new tab and closing are in the tab's sheet (`TabSheet`).
  */
 @Composable
 private fun TabsButton(browser: Browser, onClick: () -> Unit) {
     val count = browser.tabs(browser.space).size
-    HeldButton(
-        onClick,
-        Modifier.semantics {
-            contentDescription = "Tabs"
-            stateDescription = "$count"
-        },
-        menu = { close ->
-            // The nearest to the button last: it is at the bar's end, below the menu.
-            browser.frontTab?.let { tab ->
-                if (count > 1) {
-                    MenuEntry("Close All $count Tabs", rememberVectorPainter(Icons.Default.Clear), danger = true) {
-                        close()
-                        browser.closeAll(browser.space)
-                    }
-                }
-                MenuEntry("Close Tab", rememberVectorPainter(Icons.Default.Close), danger = true) {
-                    close()
-                    browser.close(tab)
-                }
-                HorizontalDivider()
-            }
-            NewTabEntries(browser, close, reversed = true)
-        },
+    val tint = MaterialTheme.colorScheme.primary
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics {
+                contentDescription = "Tabs"
+                stateDescription = "$count"
+            },
+        contentAlignment = Alignment.Center,
     ) {
-        val tint = MaterialTheme.colorScheme.primary
         Box(
             Modifier.size(22.dp).border(2.dp, tint, RoundedCornerShape(7.dp)).clearAndSetSemantics {},
             contentAlignment = Alignment.Center,
@@ -431,26 +411,6 @@ private fun TabsButton(browser: Browser, onClick: () -> Unit) {
             )
         }
     }
-}
-
-/** "New Tab" and "New Private Tab", as menus offer them; `reversed`: the other way up. */
-@Composable
-private fun NewTabEntries(browser: Browser, close: () -> Unit, reversed: Boolean = false) {
-    val entries: List<@Composable () -> Unit> = listOf(
-        {
-            MenuEntry("New Tab", rememberVectorPainter(Icons.Default.Add)) {
-                close()
-                browser.newTab()
-            }
-        },
-        {
-            MenuEntry("New Private Tab", painterResource(R.drawable.ic_space_mask)) {
-                close()
-                browser.newTab(Browser.PRIVATE_SPACE)
-            }
-        },
-    )
-    (if (reversed) entries.asReversed() else entries).forEach { it() }
 }
 
 /**
@@ -492,7 +452,6 @@ fun TopBar(browser: Browser, page: WebPage?, address: AddressState, swipe: BarSw
             SwipedAddress(
                 browser, page, address, swipe,
                 Modifier.widthIn(max = 640.dp).fillMaxWidth().swiped(browser, swipe, on = page != null && !address.editing),
-                reversed = false,
             ) { field ->
                 Box(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)) { field() }
             }
@@ -552,11 +511,10 @@ fun rememberAddressState(browser: Browser): AddressState {
  * site's menu and a button to reload it (or stop it loading), a text field
  * while typing. A tap on the site starts typing; held, it offers to copy
  * the address, and to go to what was copied. Along its bottom edge, how far
- * the page loaded. `reversed`: its menus open upwards (a bar at the bottom),
- * with the nearest entry last.
+ * the page loaded.
  */
 @Composable
-fun AddressField(browser: Browser, page: WebPage?, address: AddressState, modifier: Modifier = Modifier, reversed: Boolean = false) {
+fun AddressField(browser: Browser, page: WebPage?, address: AddressState, modifier: Modifier = Modifier) {
     val typing = address.editing || page == null
     val field = remember { FocusRequester() }
     val focus = LocalFocusManager.current
@@ -574,7 +532,7 @@ fun AddressField(browser: Browser, page: WebPage?, address: AddressState, modifi
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else if (page != null) {
-                SiteMenu(browser, page, reversed)
+                SiteMenu(browser, page)
             }
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
                 BasicTextField(
@@ -677,51 +635,15 @@ private fun SiteName(browser: Browser, page: WebPage, modifier: Modifier, edit: 
     }
 }
 
-/**
- * What belongs to the site in front, at the start of its address: how its
- * pages are shown (text size, the desktop's pages, with or without ads) and
- * finding in the page. `reversed`: the other way up, for a bar at the bottom.
- */
+/** The way to what belongs to the site in front, at the start of its address: a sheet (`SiteSheet`). */
 @Composable
-private fun SiteMenu(browser: Browser, page: WebPage, reversed: Boolean) {
+private fun SiteMenu(browser: Browser, page: WebPage) {
     var shown by remember { mutableStateOf(false) }
-    fun closing(action: () -> Unit): () -> Unit = {
-        shown = false
-        action()
+    // Sliders, for settings: a shield or a lock here would read as the state of the connection.
+    IconButton(onClick = { shown = true }) {
+        Icon(painterResource(R.drawable.ic_site_settings), "Site Settings", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
-    // Whether the site's ads are blocked; null: blocking is off, or the page is no web page.
-    val blocked = if (browser.blocker.enabled && Address.isWeb(page.url)) !browser.blocker.isAllowed(page.url) else null
-
-    val sections: List<@Composable () -> Unit> = listOf(
-        // The size stays open while it changes step by step.
-        { TextSize(page) },
-        {
-            // Buttons that say what they do, not check marks.
-            MenuEntry(if (page.desktopSite) "Mobile Site" else "Desktop Site", painterResource(R.drawable.ic_desktop_site), onClick = closing {
-                page.askDesktopSite(!page.desktopSite)
-            })
-            if (blocked != null) {
-                // For the whole site, in every tab; the page loads again.
-                MenuEntry(if (blocked) "Allow Ads Here" else "Block Ads Here", painterResource(R.drawable.ic_space_shield), onClick = closing {
-                    browser.blocker.allow(Address.site(page.url), blocked)
-                    page.reload()
-                })
-            }
-        },
-        { MenuEntry("Find on Page", painterResource(R.drawable.ic_find), onClick = closing(page::startFinding)) },
-    )
-    Box {
-        // Sliders, for settings: a shield or a lock here would read as the state of the connection.
-        IconButton(onClick = { shown = true }) {
-            Icon(painterResource(R.drawable.ic_site_settings), "Site Settings", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        DropdownMenu(expanded = shown, onDismissRequest = { shown = false }) {
-            (if (reversed) sections.asReversed() else sections).forEachIndexed { i, section ->
-                if (i > 0) HorizontalDivider()
-                section()
-            }
-        }
-    }
+    if (shown) SiteSheet(browser, page) { shown = false }
 }
 
 /** A row of a menu: its `label` after its `icon`; `danger`: in the error colour. */
@@ -816,136 +738,15 @@ private fun HistoryButton(page: WebPage, forward: Boolean) {
 }
 
 /**
- * What can be done with the tab in front: a new one beside it, sharing its
- * page, keeping the page in the chain, moving or closing it. From a button
- * of the narrow bar (`floating`), whose menu has the nearest entries at the
- * bottom, or of the wide one. What belongs to the site is in `SiteMenu`:
- * with both in one menu, a phone would not show it whole.
+ * The way to what can be done with the tab in front: a sheet (`TabSheet`).
+ * A button of the narrow bar (`floating`) or of the wide one.
  */
 @Composable
 fun PageMenu(browser: Browser, page: WebPage, floating: Boolean) {
     var shown by remember { mutableStateOf(false) }
-    /** The menu lists the spaces the tab can move to. */
-    var moving by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    val tab = browser.frontTab
-    val web = Address.isWeb(page.url)
-
-    fun closing(action: () -> Unit): () -> Unit = {
-        shown = false
-        action()
-    }
-
-    // A pinned page or favorite that went elsewhere: its own page again.
-    val home = tab?.let { browser.origin(it, page.url) }
-    // In a chain, for a tab that is not private: keeping the page in the tab's space (`Sync`).
-    val chained = tab != null && browser.sync.joined && !browser.isPrivate(tab)
-    val space = browser.chainSpaces.firstOrNull { it.id == tab?.space }?.takeIf { chained && web }
-
-    // As the wide bar's menu shows them; the narrow one's is the other way up.
-    val sections: List<@Composable () -> Unit> = listOfNotNull(
-        {
-            NewTabEntries(browser, { shown = false })
-            if (tab != null) MenuEntry("Duplicate Tab", painterResource(R.drawable.ic_open_new_tab), onClick = closing { browser.duplicate(tab) })
-        },
-        home?.let {
-            {
-                MenuEntry(
-                    "Back to “${it.title.ifEmpty { Address.site(it.url) }}”", painterResource(R.drawable.ic_back_to),
-                    onClick = closing { browser.load(it.url) },
-                )
-            }
-        },
-        {
-            MenuEntry("Share", rememberVectorPainter(Icons.Default.Share), onClick = closing { share(context, browser.links.shared(page.url)) })
-            MenuEntry("Copy Link", painterResource(R.drawable.ic_link), onClick = closing { copy(context, browser.links.shared(page.url)) })
-        },
-        if (tab != null && chained) {
-            {
-                if (space != null) {
-                    // A page that is pinned or a favorite already can stop being one here.
-                    val pin = space.pinned.firstNotNullOfOrNull { row -> row.item.page?.takeIf { it.url == page.url } }
-                    if (pin != null) {
-                        MenuEntry("Unpin from “${space.title}”", painterResource(R.drawable.ic_unpin), onClick = closing {
-                            browser.change { it.remove(pin.id) }
-                        })
-                    } else {
-                        MenuEntry("Pin in “${space.title}”", painterResource(R.drawable.ic_pin), onClick = closing {
-                            browser.change { it.pin(page.url, page.title, space) }
-                        })
-                    }
-                    val favorite = space.favorites.firstOrNull { it.url == page.url }
-                    if (favorite != null) {
-                        MenuEntry("Remove from Favorites", painterResource(R.drawable.ic_space_star), onClick = closing {
-                            browser.change { it.remove(favorite.id) }
-                        })
-                    } else {
-                        MenuEntry("Add to Favorites", painterResource(R.drawable.ic_space_star), onClick = closing {
-                            browser.change { it.addFavorite(page.url, page.title, space) }
-                        })
-                    }
-                    // A bookmark is saved once per space; taken out again in the library or in Settings.
-                    if (space.bookmarks.none { it.item.page?.url == page.url }) {
-                        MenuEntry("Add to Bookmarks", painterResource(R.drawable.ic_bookmark), onClick = closing {
-                            browser.change { it.addBookmark(page.url, page.title, space) }
-                        })
-                    }
-                }
-                MenuEntry("Send to Desktop", painterResource(R.drawable.ic_desktop), onClick = closing { browser.sendToDesktop(tab) })
-            }
-        } else {
-            null
-        },
-        tab?.let {
-            {
-                if (browser.spaces.size > 1) MenuEntry("Move to", painterResource(R.drawable.ic_move_to)) { moving = true }
-                MenuEntry("Close Tab", rememberVectorPainter(Icons.Default.Close), danger = true, onClick = closing { browser.close(tab) })
-            }
-        },
-    )
-
-    Box {
-        val button = @Composable { IconButton(onClick = { shown = true }) { Icon(Icons.Default.MoreVert, "More") } }
-        if (floating) Floating(content = button) else button()
-        DropdownMenu(
-            expanded = shown,
-            onDismissRequest = {
-                shown = false
-                moving = false
-            },
-        ) {
-            if (moving && tab != null) {
-                MoveMenu(browser, tab) {
-                    shown = false
-                    moving = false
-                }
-            } else {
-                (if (floating) sections.asReversed() else sections).forEachIndexed { i, section ->
-                    if (i > 0) HorizontalDivider()
-                    section()
-                }
-            }
-        }
-    }
-}
-
-/** In a menu of a tab: the spaces it can move to, each with its icon; `close` closes the menu. */
-@Composable
-private fun MoveMenu(browser: Browser, tab: Tab, close: () -> Unit) {
-    Text(
-        "Move to", Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    for (space in browser.spaces.filter { it.id != tab.space }) {
-        DropdownMenuItem(
-            text = { Text(space.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            leadingIcon = { SpaceIcon(space, 22.dp) },
-            onClick = {
-                close()
-                browser.move(tab, space)
-            },
-        )
-    }
+    val button = @Composable { IconButton(onClick = { shown = true }) { Icon(Icons.Default.MoreVert, "More") } }
+    if (floating) Floating(content = button) else button()
+    if (shown) TabSheet(browser, page) { shown = false }
 }
 
 /** Hand `url` to an app the reader picks. */
@@ -957,22 +758,6 @@ fun share(context: Context, url: String) {
 fun copy(context: Context, url: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     clipboard.setPrimaryClip(ClipData.newPlainText("Link", url))
-}
-
-/** Smaller and larger text, and the size now, which a tap resets. */
-@Composable
-private fun TextSize(page: WebPage) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { page.sizeText(-1) }, enabled = page.textSize > 50) {
-            Icon(painterResource(R.drawable.ic_text_smaller), "Smaller Text")
-        }
-        TextButton(onClick = page::resetTextSize, Modifier.weight(1f)) {
-            Text("${page.textSize} %", color = MaterialTheme.colorScheme.onSurface)
-        }
-        IconButton(onClick = { page.sizeText(1) }, enabled = page.textSize < 300) {
-            Icon(painterResource(R.drawable.ic_text_larger), "Larger Text")
-        }
-    }
 }
 
 /**

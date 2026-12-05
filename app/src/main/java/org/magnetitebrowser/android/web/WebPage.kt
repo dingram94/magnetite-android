@@ -154,6 +154,11 @@ class WebPage(
     var opensTab: ((url: String, behind: Boolean) -> Unit)? = null
     /** Called when the tab was opened only for a download, which it handed on: the empty tab goes. */
     var closes: (() -> Unit)? = null
+    /** Called when a page has loaded. */
+    var finished: (() -> Unit)? = null
+    /** The page the view went to is on screen: before that the view shows nothing, or still the page before. */
+    var painted = false
+        private set
     /** The address the page is at, for the web engine's threads (`Navigation.shouldInterceptRequest`). */
     @Volatile private var at = url
     /** Called when the engine's process for this page died: the view is of no use any more. */
@@ -382,6 +387,7 @@ class WebPage(
             loading = true
             failure = null
             reading = false
+            painted = false
             at = url
             sized(url)
         }
@@ -400,7 +406,10 @@ class WebPage(
             return WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
         }
 
-        override fun onPageCommitVisible(view: WebView, url: String) = loaded()
+        override fun onPageCommitVisible(view: WebView, url: String) {
+            painted = true
+            loaded()
+        }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
             this@WebPage.url = url
@@ -418,6 +427,7 @@ class WebPage(
             loading = false
             history()
             loaded()
+            finished?.invoke()
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
