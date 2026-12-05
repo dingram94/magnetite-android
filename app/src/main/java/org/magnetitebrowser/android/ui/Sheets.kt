@@ -453,12 +453,17 @@ fun FolderSheet(browser: Browser, space: Space, start: String, rename: (id: Stri
                 painterResource(if (folder.smart) R.drawable.ic_settings_smart_folder else R.drawable.ic_folder), null,
                 tint = MaterialTheme.colorScheme.primary,
             )
-            Text(
-                folder.title, Modifier.weight(1f, fill = false).semantics { heading() },
-                style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
-            Text("${inside.size}", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.weight(1f))
+            // The name and the count take the room up to the button, which
+            // stands at the row's end. (A spacer with a weight beside the
+            // name's own would get only half of the room, and the button
+            // would stand in the middle of what the name left free.)
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    folder.title, Modifier.weight(1f, fill = false).semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Text("${inside.size}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             if (editable) {
                 HeldMenu(browser, rows, row, rename) { show ->
                     Floating { IconButton(onClick = show, Modifier.size(40.dp).testTag("folder.more")) { Icon(Icons.Default.MoreVert, "More") } }
