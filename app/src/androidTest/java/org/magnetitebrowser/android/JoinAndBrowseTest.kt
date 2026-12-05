@@ -84,7 +84,7 @@ class JoinAndBrowseTest {
         assertTrue(has(By.text("example.org")))
 
         // Find on Page takes the bar's place and counts the matches.
-        tap(By.desc("More"))
+        tap(By.desc("Site Settings"))
         tap(By.text("Find on Page"))
         find(By.res("find")).text = "Example"
         find(By.textStartsWith("1 of"))
@@ -111,12 +111,13 @@ class JoinAndBrowseTest {
         // The chain learns of the tab, a desktop takes it over, and at the
         // next sync it is closed here: the app is back on its start page.
         tap(By.desc("Settings"))
+        tap(By.text("Sync"))
         tap(By.text("Sync Now"))
         Thread.sleep(2_000)
         assertTrue("the phone listed its tab", demo("take") >= 1)
         tap(By.text("Sync Now"))
         Thread.sleep(2_000)
-        tap(By.desc("Done"))
+        leaveSettings()
         find(By.textStartsWith("No tabs open in this space."))
         keep("6-taken-over")
 
@@ -154,12 +155,13 @@ class JoinAndBrowseTest {
         // The phone wrote both itself: no desktop is asked to make them,
         // and they are still there after a sync.
         tap(By.desc("Settings"))
+        tap(By.text("Sync"))
         tap(By.text("Sync Now"))
         Thread.sleep(2_000)
         assertEquals("nothing left for a desktop", 0, demo("apply"))
         tap(By.text("Sync Now"))
         Thread.sleep(2_000)
-        tap(By.desc("Done"))
+        leaveSettings()
         tap(By.desc("Tabs"))
         find(By.text("Wiki"))
         assertTrue(device.wait(Until.gone(By.desc("Waiting to sync")), 10_000))
@@ -177,8 +179,8 @@ class JoinAndBrowseTest {
         // The sheet over a page is a window of its own, without test tags.
         tap(By.desc("Work"))
         find(By.text("GitHub"))
-        tap(By.desc("Settings"))
-        tap(By.text("Archive…"))
+        tapShown(By.desc("Library"))
+        tap(By.text("Archive"))
         find(By.text("Search Archive"))
         find(By.text("Wiki"))
         keep("13-archive")
@@ -188,15 +190,16 @@ class JoinAndBrowseTest {
         tap(By.desc("Tabs"))
         find(By.text("OpenStreetMap"))
         assertTrue(device.wait(Until.gone(By.desc("Waiting to sync")), 10_000))
-        tap(By.desc("Settings"))
-        tap(By.text("Archive…"))
-        find(By.text("Search Archive"))
+        tap(By.desc("Library"))
+        tap(By.text("Archive"))
+        // It was the only one: the archive is empty again.
+        find(By.text("No Archived Tabs"))
         assertTrue("still in the archive", !has(By.text("Wiki")))
         keep("15-archive-after")
 
         // A tab closed here goes to the archive too, for the other devices
         // to bring back.
-        tap(By.desc("Done"))
+        tap(By.text("Done"))
         val link = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("$server/demo/ads"))
             .setPackage(context.packageName)
             .addCategory(Intent.CATEGORY_BROWSABLE)
@@ -207,8 +210,8 @@ class JoinAndBrowseTest {
         find(By.text("OPEN HERE"))
         // The newest tab is the first of those open here.
         tap(By.desc("Close"))
-        tap(By.desc("Settings"))
-        tap(By.text("Archive…"))
+        tap(By.desc("Library"))
+        tap(By.text("Archive"))
         find(By.text("Search Archive"))
         find(By.text("Content blocking"))
         keep("16-closed-here")
@@ -249,6 +252,24 @@ class JoinAndBrowseTest {
         // The button takes a moment to see that the words are complete.
         find(By.res("join.go").enabled(true)).click()
         find(By.text("Wikipedia"), 15_000)
+    }
+
+    /** Out of a page of the settings: back to their first page, and "Done" there. */
+    private fun leaveSettings() {
+        tap(By.desc("Back"))
+        tap(By.text("Done"))
+    }
+
+    /**
+     * Tap the `what` that is on screen: the sidebar's page of the space
+     * beside the one in front has one too, off screen.
+     */
+    private fun tapShown(what: BySelector) {
+        find(what)
+        // Once the pages have stopped moving.
+        device.waitForIdle()
+        Thread.sleep(1_000)
+        device.findObjects(what).first { it.visibleBounds.centerX() in 1 until device.displayWidth - 1 }.click()
     }
 
     private fun has(what: BySelector) = device.hasObject(what)

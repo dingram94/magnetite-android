@@ -1,14 +1,15 @@
 package org.magnetitebrowser.android.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,14 +18,12 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -33,11 +32,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Settings
@@ -56,13 +58,16 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
@@ -72,8 +77,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -87,6 +96,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -95,6 +105,11 @@ import org.magnetitebrowser.android.model.Address
 import org.magnetitebrowser.android.model.Browser
 import org.magnetitebrowser.android.model.Favicons
 import org.magnetitebrowser.android.model.Tab
+import org.magnetitebrowser.android.model.folders
+import org.magnetitebrowser.android.model.id
+import org.magnetitebrowser.android.model.page
+import org.magnetitebrowser.android.model.parent
+import org.magnetitebrowser.android.model.subtree
 import uniffi.magnetite_mobile_core.Page
 import uniffi.magnetite_mobile_core.RowItem
 import uniffi.magnetite_mobile_core.Space
@@ -108,15 +123,18 @@ import uniffi.magnetite_mobile_core.Row as PinnedRow
  * The start page (its pages keep clear of `insets`), a sheet over a page
  * (`onClose` closes it), and on a wide screen the column beside it.
  *
- * In a chain, holding an item renames or removes it, and "+" beside the
- * spaces adds one. The phone writes the change into the chain (`Sync`);
- * until then it shows with a mark that it waits.
+ * Holding an item and moving it sorts it: a favorite among the favorites, a
+ * pinned row in its tree and into a folder, a tab among the open ones. Held
+ * and not moved, it shows what else can be done with it (`SidebarDrag.kt`).
+ * In a chain, "+" beside the spaces adds one. The change is written into
+ * the chain (`Sync`); until then it shows with a mark that it waits.
  */
 @Composable
 fun SidebarView(
     browser: Browser,
     onSettings: () -> Unit,
     onJoin: () -> Unit,
+    onLibrary: (Library) -> Unit,
     onClose: (() -> Unit)? = null,
     insets: WindowInsets = WindowInsets(0),
 ) {
@@ -125,8 +143,9 @@ fun SidebarView(
     val pager = rememberPagerState(front) { spaces.size }
     /** Folders folded shut, by id, in every space. Open is the usual state. */
     var folded by rememberSaveable { mutableStateOf(setOf<String>()) }
-    /** What is being renamed, or named (a new space). */
+    /** What is being renamed. */
     var naming by remember { mutableStateOf<Naming?>(null) }
+    var newSpaceShown by remember { mutableStateOf(false) }
 
     // A page swiped to is the space in front; a space picked otherwise is swiped to.
     LaunchedEffect(pager) {
@@ -144,23 +163,22 @@ fun SidebarView(
             MagnetiteTheme(space.tint) {
                 SpacePage(
                     browser, space, folded,
-                    fold = { id -> folded = if (id in folded) folded - id else folded + id },
+                    fold = { id, shut -> folded = if (shut) folded + id else folded - id },
                     rename = { id, title -> naming = Naming(id, title) },
-                    onSettings, onJoin, onClose,
+                    onSettings, onJoin, onLibrary, onClose,
                 )
             }
         }
-        if (spaces.size > 1 || browser.sync.joined) {
-            SpaceSwitcher(browser, add = { naming = Naming(null, "") }, Modifier.align(Alignment.CenterHorizontally).padding(6.dp))
-        }
+        SpaceSwitcher(browser, add = { newSpaceShown = true }, Modifier.align(Alignment.CenterHorizontally).padding(6.dp))
     }
     naming?.let { item -> NameDialog(browser, item) { naming = null } }
+    if (newSpaceShown) NewSpaceSheet(browser, shows = true) { newSpaceShown = false }
 }
 
-/** Something being named: item `id` to rename, with its name so far, or a new space (no `id`). */
-private data class Naming(val id: String?, val title: String)
+/** An item being renamed, with its name so far. */
+private data class Naming(val id: String, val title: String)
 
-/** A name for `item`; the change is written into the chain. */
+/** A new name for `item`; the change is written into the chain. */
 @Composable
 private fun NameDialog(browser: Browser, item: Naming, close: () -> Unit) {
     var name by remember { mutableStateOf(TextFieldValue(item.title, TextRange(0, item.title.length))) }
@@ -169,24 +187,15 @@ private fun NameDialog(browser: Browser, item: Naming, close: () -> Unit) {
     val title = name.text.trim()
     fun save() {
         close()
-        val id = item.id
-        if (id != null) {
-            browser.change { it.rename(id, title) }
-        } else {
-            browser.change { sync ->
-                sync.newSpace(title)
-                // The new space is the last one: show it.
-                browser.spaces.lastOrNull()?.let(browser::show)
-            }
-        }
+        browser.change { it.rename(item.id, title) }
     }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text(if (item.id == null) "New Space" else "Rename") },
+        title = { Text("Rename") },
         text = {
             // A dialog is a window of its own: its tags need saying again for UI tests.
             Column(Modifier.semantics { testTagsAsResourceId = true }, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Your computer makes the change when it syncs.")
+                Text("Your other devices show the change when they sync.")
                 OutlinedTextField(
                     name, { name = it }, Modifier.focusRequester(field).testTag("name"),
                     label = { Text("Name") }, singleLine = true,
@@ -195,9 +204,7 @@ private fun NameDialog(browser: Browser, item: Naming, close: () -> Unit) {
                 )
             }
         },
-        confirmButton = {
-            TextButton(onClick = ::save, enabled = title.isNotEmpty()) { Text(if (item.id == null) "Add" else "Rename") }
-        },
+        confirmButton = { TextButton(onClick = ::save, enabled = title.isNotEmpty()) { Text("Rename") } },
         dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
     )
 }
@@ -211,7 +218,10 @@ private fun Modifier.spaceWash(space: Space): Modifier {
     return background(ground).background(Brush.verticalGradient(0f to wash, 0.45f to Color.Transparent))
 }
 
-/** The spaces' icons, the one in front marked; a tap shows that space. In a chain, "+" adds a space (`add`). */
+/**
+ * The spaces' icons, the one in front marked; a tap shows that space. The
+ * phone's private space is the last. In a chain, "+" adds a space (`add`).
+ */
 @Composable
 private fun SpaceSwitcher(browser: Browser, add: () -> Unit, modifier: Modifier) {
     Floating(modifier) {
@@ -241,118 +251,270 @@ private fun SpaceSwitcher(browser: Browser, add: () -> Unit, modifier: Modifier)
     }
 }
 
-/** One space's page of the sidebar. In a sheet (`onClose`), pulling down closes the sheet rather than syncing. */
+/**
+ * One space's page of the sidebar: its header, which stays, and its list
+ * below. In a sheet (`onClose`), pulling the list down closes the sheet
+ * rather than syncing.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SpacePage(
     browser: Browser,
     space: Space,
     folded: Set<String>,
-    fold: (String) -> Unit,
+    fold: (id: String, shut: Boolean) -> Unit,
     rename: (id: String, title: String) -> Unit,
     onSettings: () -> Unit,
     onJoin: () -> Unit,
+    onLibrary: (Library) -> Unit,
     onClose: (() -> Unit)?,
 ) {
-    // Items can be changed: the sidebar is a chain's, and one is here to
-    // change (not before the first is read).
-    val editable = browser.sync.joined && browser.sync.sidebar != null
-    val renaming = rememberVectorPainter(Icons.Outlined.Edit)
-    fun renameItem(id: String, title: String) = Edit("Rename…", renaming) { rename(id, title) }
-    val unpinning = painterResource(R.drawable.ic_unpin)
-    val removing = rememberVectorPainter(Icons.Outlined.Delete)
+    val sync = browser.sync
+    // Items can be changed: the space is a chain's, and its sidebar is here
+    // to change (not before the first is read).
+    val editable = sync.joined && sync.sidebar != null && browser.chainSpaces.any { it.id == space.id }
+    val scope = rememberCoroutineScope()
+    val scroll = rememberScrollState()
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val carry = remember { Carry(browser, scope, scroll, haptics, density) }
+    carry.space = space
+    carry.editable = editable
+    carry.unfold = { fold(it, false) }
+    // The chain has the change: its rows are the ones to show.
+    LaunchedEffect(space.pinned) { carry.shownPinned = null }
+    LaunchedEffect(space.favorites) { carry.shownFavorites = null }
+    BackHandler(carry.menu != null) { carry.closeMenu() }
+    var newFolderShown by remember { mutableStateOf(false) }
+    /** A tap on a row, unless the finger that let a row go made it. */
+    fun tap(action: () -> Unit): () -> Unit = { if (carry.idle) action() }
+    fun dim(id: String) = Modifier.alpha(if (carry.lift?.held?.id == id) 0.3f else 1f)
+
+    val favorites = carry.shownFavorites?.let { ids -> ids.mapNotNull { id -> space.favorites.firstOrNull { it.id == id } } } ?: space.favorites
+    val pinned = visible(carry.shownPinned ?: space.pinned, folded)
+    val open = browser.tabs(space)
+    val sent = browser.sent.filter { it.space == space.id }
 
     val list = @Composable {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 24.dp)) {
-            item {
-                val edits = if (editable) listOf(Edit("Rename Space…", renaming) { rename(space.id, space.title) }) else emptyList()
-                Header(space, edits, onSettings, onClose)
-            }
-            if (!browser.sync.joined) item { Invitation(onJoin) }
-            // Pages open in this page's space: while the pager moves, the
-            // space in front may still be the one before.
-            if (space.favorites.isNotEmpty()) {
-                item {
-                    Favorites(space.favorites, { browser.open(it, space.id) }) { page ->
-                        if (!editable) return@Favorites emptyList()
-                        listOf(
-                            renameItem(page.id, page.title),
-                            Edit("Remove from Favorites", removing, danger = true) { browser.change { it.remove(page.id) } },
-                        )
-                    }
-                }
-            }
-            if (space.pinned.isNotEmpty()) {
-                section("Pinned")
-                items(visible(space.pinned, folded)) { row ->
-                    Box(Modifier.padding(start = 20.dp * minOf(row.depth.toInt(), 6))) {
-                        when (val item = row.item) {
-                            is RowItem.Folder -> FolderRow(
-                                item.title, item.smart, open = item.id !in folded, item.pending,
-                                if (editable) listOf(renameItem(item.id, item.title)) else emptyList(),
-                            ) { fold(item.id) }
-                            is RowItem.Page -> PageRow(
-                                item.page.title, item.page.url, pending = item.page.pending,
-                                edits = if (editable) {
-                                    listOf(
-                                        renameItem(item.page.id, item.page.title),
-                                        Edit("Unpin", unpinning, danger = true) { browser.change { it.remove(item.page.id) } },
+        BoxWithConstraints(Modifier.fillMaxSize().onSizeChanged { carry.viewport = it.height }) {
+            val least = maxHeight
+            Box(Modifier.fillMaxWidth().verticalScroll(scroll)) {
+                Box(Modifier.fillMaxWidth().heightIn(min = least).carries(carry)) {
+                    Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 24.dp)) {
+                        sync.lastError?.takeIf { sync.joined }?.let { Failure(it, onSettings) }
+                        // Pages open in this page's space: while the pager
+                        // moves, the space in front may still be the one before.
+                        when {
+                            space.id == Browser.PRIVATE_SPACE.id -> PrivateNote()
+                            !sync.joined -> Invitation(onJoin)
+                        }
+                        if (favorites.isNotEmpty()) {
+                            FavoriteGrid(Modifier.padding(top = 18.dp)) {
+                                for (page in favorites) key(page.id) {
+                                    FavoriteTile(
+                                        page, Modifier.tracked(carry, page.id).animatePlacement().then(dim(page.id)),
+                                        tap { browser.open(page, space.id) },
                                     )
-                                } else {
-                                    emptyList()
-                                },
-                                onOpen = { browser.open(item.page, space.id) },
+                                }
+                            }
+                        }
+                        if (space.pinned.isNotEmpty()) {
+                            Heading("Pinned") {
+                                if (editable) {
+                                    IconButton(onClick = { newFolderShown = true }, Modifier.size(36.dp)) {
+                                        Icon(painterResource(R.drawable.ic_settings_new_folder), "New Folder", tint = MaterialTheme.colorScheme.primary)
+                                    }
+                                }
+                            }
+                            for (row in pinned) key(row.item.id) {
+                                val id = row.item.id
+                                Box(
+                                    Modifier
+                                        .tracked(carry, id)
+                                        .animatePlacement()
+                                        .padding(start = 20.dp * minOf(row.depth.toInt(), 6))
+                                        .then(dim(id)),
+                                ) {
+                                    when (val item = row.item) {
+                                        is RowItem.Folder -> FolderRow(
+                                            item.title, item.smart, open = id !in folded, item.pending,
+                                            tap { fold(id, id !in folded) },
+                                        )
+                                        is RowItem.Page -> PageRow(
+                                            item.page.title, item.page.url, pending = item.page.pending,
+                                            onOpen = tap { browser.open(item.page, space.id) },
+                                        )
+                                    }
+                                }
+                            }
+                            // Below the last row: to the end of the tree, out of any folder.
+                            Spacer(Modifier.fillMaxWidth().height(10.dp).tracked(carry, Carry.PINNED_END))
+                        }
+                        Heading("Open here") {
+                            if (open.size > 1) {
+                                TextButton(onClick = { browser.closeAll(space) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                    Text("Close All", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
+                            IconButton(onClick = { browser.newTab(space) }, Modifier.size(36.dp)) {
+                                Icon(Icons.Default.Add, "New Tab", tint = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        for (tab in open) key(tab.id) {
+                            PageRow(
+                                tab.label, tab.url, Modifier.tracked(carry, tab.id).animatePlacement().then(dim(tab.id)),
+                                marked = tab.id == browser.front,
+                                onOpen = tap { browser.show(tab) }, onClose = { browser.close(tab) },
                             )
                         }
+                        if (open.isEmpty()) Note("No tabs open in this space. Type an address below, or pick a page above.")
+                        if (sent.isNotEmpty()) {
+                            Heading("Sent to your desktop")
+                            for (tab in sent) key("sent-" + tab.id) {
+                                PageRow(tab.label, tab.url, onOpen = { browser.takeBack(tab) }, onClose = { browser.forgetSent(tab) })
+                            }
+                            Note("These wait for Magnetite on a computer to open them. Tap one to open it here again.")
+                        }
+                        if (space.today.isNotEmpty()) {
+                            Heading("On your other devices")
+                            for (page in space.today) key("today-" + page.id) {
+                                PageRow(page.title, page.url, onOpen = { browser.open(page, space.id) })
+                            }
+                        }
                     }
-                }
-            }
-            here(browser, space)
-            val sent = browser.sent.filter { it.space == space.id }
-            if (sent.isNotEmpty()) sent(browser, sent)
-            if (space.today.isNotEmpty()) {
-                section("On your other devices")
-                items(space.today, key = { "today-" + it.id }) { page ->
-                    PageRow(page.title, page.url, onOpen = { browser.open(page, space.id) })
+                    HeldLayer(carry) { item -> acts(browser, space, editable, item, rename) }
                 }
             }
         }
     }
-    if (onClose != null) {
-        list()
-    } else {
-        PullToRefreshBox(isRefreshing = browser.sync.busy, onRefresh = browser::syncSoon) { list() }
+    Column(Modifier.fillMaxSize()) {
+        Header(space, onSettings, onLibrary, onClose)
+        if (onClose != null) {
+            list()
+        } else {
+            PullToRefreshBox(isRefreshing = sync.busy, onRefresh = browser::syncSoon) { list() }
+        }
+    }
+    if (newFolderShown) {
+        NewFolderSheet(space.pinned.folders, onClose = { newFolderShown = false }) { title, parent ->
+            browser.change { it.newFolder(title, space.id, parent) }
+        }
+    }
+}
+
+/** What can be done with `item` of `space`, for its menu. */
+@Composable
+private fun acts(browser: Browser, space: Space, editable: Boolean, item: Held, rename: (id: String, title: String) -> Unit): List<Act> {
+    val context = LocalContext.current
+    val sync = browser.sync
+    val pencil = rememberVectorPainter(Icons.Outlined.Edit)
+    val trash = rememberVectorPainter(Icons.Outlined.Delete)
+    val folder = painterResource(R.drawable.ic_folder)
+    val moveTo = painterResource(R.drawable.ic_move_to)
+    val unpin = painterResource(R.drawable.ic_unpin)
+    val pin = painterResource(R.drawable.ic_pin)
+    val link = painterResource(R.drawable.ic_link)
+    val desktop = painterResource(R.drawable.ic_desktop)
+    val newTab = painterResource(R.drawable.ic_open_new_tab)
+    val shareIcon = rememberVectorPainter(Icons.Default.Share)
+    val close = rememberVectorPainter(Icons.Default.Close)
+
+    fun renaming(id: String, title: String) = Act("Rename…", pencil) { rename(id, title) }
+
+    /** The folders pinned row `id` can move to, last in each. */
+    fun moves(id: String): List<Act> {
+        val rows = space.pinned
+        val inside = rows.subtree(id).map { it.item.id }.toSet()
+        val from = rows.parent(id)
+        val top = if (from != null) {
+            listOf(Act("Move to Top Level", moveTo) { browser.change { it.movePinned(id, null, null) } })
+        } else {
+            emptyList()
+        }
+        return top + rows.folders.map { it.first }.filter { it.id !in inside && it.id != from }.map { to ->
+            Act("Move to “${to.title}”", folder) { browser.change { it.movePinned(id, to.id, null) } }
+        }
+    }
+    return when (item) {
+        is Held.Favorite -> listOf(
+            renaming(item.id, item.title),
+            Act("Remove from Favorites", trash, danger = true) { browser.change { it.remove(item.id) } },
+        )
+        is Held.Pinned -> listOf(renaming(item.id, item.title)) + moves(item.id) +
+            Act("Unpin", unpin, danger = true) { browser.change { it.remove(item.id) } }
+        // What a deleted folder holds stays pinned, where the folder was.
+        is Held.Folder -> listOf(renaming(item.id, item.title)) + moves(item.id) + if (item.smart) {
+            emptyList()
+        } else {
+            listOf(Act("Delete Folder", trash, danger = true) { browser.change { it.removeFolder(item.id) } })
+        }
+        is Held.Open -> buildList {
+            val tab = item.tab
+            add(Act("Duplicate Tab", newTab) { browser.duplicate(tab) })
+            for (other in browser.spaces.filter { it.id != tab.space }) {
+                add(Act("Move to “${other.title}”", moveTo) { browser.move(tab, other) })
+            }
+            add(Act("Share", shareIcon) { share(context, browser.links.shared(tab.url)) })
+            add(Act("Copy Link", link) { copy(context, browser.links.shared(tab.url)) })
+            if (sync.joined && !browser.isPrivate(tab)) {
+                if (editable && Address.isWeb(tab.url) && space.pinned.none { it.item.page?.url == tab.url }) {
+                    add(Act("Pin in “${space.title}”", pin) { browser.change { it.pin(tab.url, tab.title, space) } })
+                }
+                add(Act("Send to Desktop", desktop) { browser.sendToDesktop(tab) })
+            }
+            add(Act("Close Tab", close, danger = true) { browser.close(tab) })
+        }
     }
 }
 
 /**
- * The space's icon and name, which holding offers `edits` for, and the way
- * to Settings (and out of the sheet).
+ * The space's icon and name, the library (bookmarks, history, archive and
+ * downloads, as the desktop's library button has them), the way to Settings
+ * and, in a sheet, out of it.
  */
 @Composable
-private fun Header(space: Space, edits: List<Edit>, onSettings: () -> Unit, onClose: (() -> Unit)?) {
-    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Holdable(edits, Modifier.weight(1f)) { hold ->
-            Row(
-                Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    // Only held: a tap on the name does nothing.
-                    .then(if (hold != null) Modifier.combinedClickable(onLongClick = hold, onClick = {}) else Modifier),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SpaceIcon(space, 26.dp)
-                Text(
-                    space.title, Modifier.weight(1f, fill = false).padding(start = 10.dp).semantics { heading() },
-                    style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                if (space.pending) Waiting(Modifier.padding(start = 8.dp))
+private fun Header(space: Space, onSettings: () -> Unit, onLibrary: (Library) -> Unit, onClose: (() -> Unit)?) {
+    var libraryShown by remember { mutableStateOf(false) }
+    Row(
+        Modifier.padding(start = 18.dp, end = 12.dp, top = 12.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            SpaceIcon(space, 26.dp)
+            Text(
+                space.title, Modifier.weight(1f, fill = false).padding(start = 10.dp).semantics { heading() },
+                style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (space.pending) Waiting(Modifier.padding(start = 8.dp))
+        }
+        Box {
+            Floating {
+                IconButton(onClick = { libraryShown = true }, Modifier.size(40.dp)) {
+                    Icon(painterResource(R.drawable.ic_bookmarks), "Library", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            DropdownMenu(expanded = libraryShown, onDismissRequest = { libraryShown = false }) {
+                for (place in Library.entries) {
+                    DropdownMenuItem(
+                        text = { Text(place.title) },
+                        leadingIcon = { Icon(place.icon(), null) },
+                        onClick = {
+                            libraryShown = false
+                            onLibrary(place)
+                        },
+                    )
+                }
             }
         }
-        IconButton(onClick = onSettings) {
-            Icon(Icons.Outlined.Settings, "Settings", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Floating {
+            IconButton(onClick = onSettings, Modifier.size(40.dp)) {
+                Icon(Icons.Outlined.Settings, "Settings", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
-        if (onClose != null) IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Done") }
+        if (onClose != null) {
+            Floating { IconButton(onClick = onClose, Modifier.size(40.dp)) { Icon(Icons.Default.Close, "Done") } }
+        }
     }
 }
 
@@ -371,10 +533,11 @@ private fun visible(rows: List<PinnedRow>, folded: Set<String>): List<PinnedRow>
 }
 
 /**
- * A part's small heading, maybe with an action at its end. TalkBack reads
- * the words as written, not the capitals.
+ * A part's small heading, maybe with actions at its end. TalkBack reads the
+ * words as written, not the capitals.
  */
-private fun LazyListScope.section(title: String, action: (@Composable () -> Unit)? = null) = item {
+@Composable
+private fun Heading(title: String, actions: @Composable () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(top = 22.dp, bottom = 4.dp).height(32.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             title.uppercase(),
@@ -385,7 +548,7 @@ private fun LazyListScope.section(title: String, action: (@Composable () -> Unit
             style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        action?.invoke()
+        actions()
     }
 }
 
@@ -397,102 +560,119 @@ private fun Note(text: String) {
     )
 }
 
-/** The favorites, four to a row; holding one offers its `edits`. */
+/** The favorites' tiles, four to a row, each as wide as the others. Its tiles are its own, so one can glide to another row. */
 @Composable
-private fun Favorites(pages: List<Page>, open: (Page) -> Unit, edits: (Page) -> List<Edit>) {
-    Column(Modifier.padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        for (row in pages.chunked(4)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                for (page in row) Holdable(edits(page), Modifier.weight(1f)) { hold ->
-                    Column(
-                        Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .combinedClickable(onLongClick = hold) { open(page) }
-                            // Room above the tile for the waiting mark on its corner.
-                            .padding(top = 6.dp, bottom = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Box {
-                            SiteMark(page.title, page.url, 58.dp)
-                            if (page.pending) Waiting(Modifier.align(Alignment.TopEnd).offset(5.dp, (-5).dp))
-                        }
-                        Text(
-                            page.title.ifEmpty { Address.site(page.url) }, Modifier.padding(top = 7.dp),
-                            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+private fun FavoriteGrid(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Layout(content, modifier.fillMaxWidth()) { tiles, constraints ->
+        val gap = 10.dp.roundToPx()
+        val between = 16.dp.roundToPx()
+        val width = ((constraints.maxWidth - 3 * gap) / 4).coerceAtLeast(0)
+        val placed = tiles.map { it.measure(Constraints.fixedWidth(width)) }
+        val heights = placed.chunked(4).map { row -> row.maxOf { it.height } }
+        layout(constraints.maxWidth, heights.sum() + between * (heights.size - 1).coerceAtLeast(0)) {
+            var y = 0
+            placed.chunked(4).forEachIndexed { i, row ->
+                row.forEachIndexed { column, tile -> tile.place(column * (width + gap), y) }
+                y += heights[i] + between
             }
         }
     }
 }
 
-private fun LazyListScope.here(browser: Browser, space: Space) {
-    val tabs = browser.tabs(space)
-    section("Open here") {
-        if (tabs.size > 1) {
-            TextButton(onClick = { browser.closeAll(space) }, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                Text("Close All", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge)
-            }
+/** A favorite: its mark with its name below. */
+@Composable
+private fun FavoriteTile(page: Page, modifier: Modifier, onOpen: () -> Unit) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onOpen)
+            // Room above the tile for the waiting mark on its corner.
+            .padding(top = 6.dp, bottom = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box {
+            SiteMark(page.title, page.url, 58.dp)
+            if (page.pending) Waiting(Modifier.align(Alignment.TopEnd).offset(5.dp, (-5).dp))
         }
-    }
-    items(tabs, key = Tab::id) { tab ->
-        PageRow(
-            tab.label, tab.url, marked = tab.id == browser.front,
-            onOpen = { browser.show(tab) }, onClose = { browser.close(tab) },
+        Text(
+            page.title.ifEmpty { Address.site(page.url) }, Modifier.padding(top = 7.dp),
+            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }
-    if (tabs.isEmpty()) item { Note("No tabs open in this space. Type an address below, or pick a page above.") }
 }
 
-private fun LazyListScope.sent(browser: Browser, tabs: List<Tab>) {
-    section("Sent to your desktop")
-    items(tabs, key = { "sent-" + it.id }) { tab ->
-        PageRow(tab.label, tab.url, onOpen = { browser.takeBack(tab) }, onClose = { browser.forgetSent(tab) })
-    }
-    item { Note("These wait for Magnetite on a computer to open them. Tap one to open it here again.") }
-}
-
+/** The last sync failed: what went wrong; a tap shows the settings, where it can be tried again. */
 @Composable
-private fun Invitation(onJoin: () -> Unit) {
+private fun Failure(error: String, onSettings: () -> Unit) {
+    Row(
+        Modifier
+            .padding(top = 14.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.error.copy(alpha = 0.1f))
+            .clickable(onClick = onSettings)
+            .padding(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Default.Warning, null, tint = MaterialTheme.colorScheme.error)
+        Column {
+            Text("Could Not Sync", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(error, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** A card at the top of a space's page: a `title` with `text` below, and maybe a button. */
+@Composable
+private fun Card(title: String, text: String, action: @Composable () -> Unit = {}) {
     Column(
         Modifier
-            .padding(top = 22.dp)
+            .padding(top = 14.dp)
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(22.dp))
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("Your spaces from the desktop", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "Join the sync chain of Magnetite on your computer to see its spaces, favorites and pinned tabs here.",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Button(onClick = onJoin) { Text("Join a Sync Chain") }
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        action()
     }
 }
+
+/** What the private space is, at its top. */
+@Composable
+private fun PrivateNote() = Card(
+    "Private tabs",
+    "Pages opened here leave no history, and their cookies and logins are gone when Magnetite quits. " +
+        "Private tabs are not shown on your other devices, and not kept when the app ends.",
+)
+
+@Composable
+private fun Invitation(onJoin: () -> Unit) = Card(
+    "Your spaces from the desktop",
+    "Join the sync chain of Magnetite on your computer to see its spaces, favorites and pinned tabs here.",
+) { Button(onClick = onJoin) { Text("Join a Sync Chain") } }
 
 /**
  * A page in a list: its mark, title and site; with `onClose`, a button to
  * close it. `marked`: the tab on screen, on a wash of the space's colour
  * that reaches past the rows' edge; `pending`: a change no desktop made
- * yet. Holding it offers its `edits`.
+ * yet.
  */
 @Composable
 private fun PageRow(
     title: String,
     url: String,
+    modifier: Modifier = Modifier,
     marked: Boolean = false,
     pending: Boolean = false,
-    edits: List<Edit> = emptyList(),
     onOpen: () -> Unit,
     onClose: (() -> Unit)? = null,
-) = Holdable(edits) { hold ->
+) {
     val wash = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .drawBehind {
                 if (marked) {
@@ -501,7 +681,7 @@ private fun PageRow(
                 }
             }
             .clip(RoundedCornerShape(10.dp))
-            .combinedClickable(onLongClick = hold, onClick = onOpen)
+            .clickable(onClick = onOpen)
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -527,14 +707,14 @@ private fun PageRow(
     }
 }
 
-/** A folder of the pinned tree; a tap folds it, holding it offers its `edits`. */
+/** A folder of the pinned tree; a tap folds it. */
 @Composable
-private fun FolderRow(title: String, smart: Boolean, open: Boolean, pending: Boolean, edits: List<Edit>, toggle: () -> Unit) = Holdable(edits) { hold ->
+private fun FolderRow(title: String, smart: Boolean, open: Boolean, pending: Boolean, toggle: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .combinedClickable(onLongClick = hold, onClick = toggle)
+            .clickable(onClick = toggle)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -560,34 +740,6 @@ private fun FolderRow(title: String, smart: Boolean, open: Boolean, pending: Boo
             )
         }
         Spacer(Modifier.width(6.dp))
-    }
-}
-
-/** Something holding an item offers: a change to the chain's sidebar. */
-private class Edit(val label: String, val icon: Painter, val danger: Boolean = false, val run: () -> Unit)
-
-/**
- * `content` with the menu of its `edits` below it. `content` gets what its
- * long press does: open the menu; none without edits.
- */
-@Composable
-private fun Holdable(edits: List<Edit>, modifier: Modifier = Modifier, content: @Composable (hold: (() -> Unit)?) -> Unit) {
-    var shown by remember { mutableStateOf(false) }
-    Box(modifier) {
-        content(if (edits.isEmpty()) null else ({ shown = true }))
-        DropdownMenu(expanded = shown, onDismissRequest = { shown = false }) {
-            for (edit in edits) {
-                val color = if (edit.danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                DropdownMenuItem(
-                    text = { Text(edit.label, color = color) },
-                    leadingIcon = { Icon(edit.icon, null, tint = color) },
-                    onClick = {
-                        shown = false
-                        edit.run()
-                    },
-                )
-            }
-        }
     }
 }
 
