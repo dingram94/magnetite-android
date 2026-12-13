@@ -135,11 +135,13 @@ fun SettingsView(browser: Browser, onJoin: () -> Unit, onDone: () -> Unit) {
         SettingsPlace.About -> AboutSettings(back)
     }
     if (historyShown) {
+        // The tab in front as the history opened: another one there was opened from it.
+        val before = remember { browser.front }
         Box(Modifier.fillMaxSize()) {
             // A page opened from the history shows in place of the settings.
             LibraryView(browser, Library.History) {
                 historyShown = false
-                if (browser.front != null) onDone()
+                if (browser.front != null && browser.front != before) onDone()
             }
         }
     }
@@ -591,7 +593,7 @@ private fun WebsiteDataSettings(browser: Browser, onBack: () -> Unit) {
                     ListLine(if (words.isEmpty()) "No site keeps anything here." else "No site of that name.", enabled = false)
                 }
                 else -> SectionCard(
-                    footer = "“Clear” erases a site's cookies, logins and site storage, in every space. You are signed out of it then.",
+                    footer = "“Clear” erases a site's site storage and the cookies it keeps for the whole site, in every space.",
                 ) {
                     shown.forEachIndexed { index, site ->
                         if (index > 0) LineDivider(inset = true)

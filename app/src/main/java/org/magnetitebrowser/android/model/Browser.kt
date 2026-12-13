@@ -125,7 +125,14 @@ class Browser(
 
     // Spaces
 
-    val spaces: List<Space> get() = (sync.sidebar?.spaces?.takeIf { it.isNotEmpty() } ?: listOf(HOME)) + PRIVATE_SPACE
+    val spaces: List<Space> get() = (sync.sidebar?.spaces?.takeIf { it.isNotEmpty() } ?: listOf(HOME)) + listOfNotNull(PRIVATE_SPACE.takeIf { offersPrivate })
+
+    /**
+     * Whether the phone's private space is offered: only where the web
+     * engine keeps its cookies and logins apart (profiles). Without, a
+     * private page would share them with every other space.
+     */
+    val offersPrivate get() = profiles
 
     /** The chain's spaces: those that can be changed, and that pages can be kept in. */
     val chainSpaces: List<Space> get() = sync.sidebar?.spaces.orEmpty()
@@ -605,7 +612,10 @@ class Browser(
             }
             cookies.flush()
         }
-        pages.values.filter { it.url.toUri().host.orEmpty().endsWith(site) }.forEach { it.reload() }
+        pages.values.filter { page ->
+            val host = page.url.toUri().host.orEmpty().removePrefix("www.")
+            host == site || host.endsWith(".$site")
+        }.forEach { it.reload() }
     }
 
     /**

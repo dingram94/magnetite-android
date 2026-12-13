@@ -167,6 +167,7 @@ class Sync(context: Context) {
             // One at a time: each writes the chain's next version, and those
             // that ran at once would refuse each other.
             val taken = exchanging.withLock { withContext(Dispatchers.IO) { exchange(server, code, device, tabs, dir) } }
+            lastError = null
             // What was written is no longer waiting.
             show()
             taken
@@ -184,16 +185,22 @@ class Sync(context: Context) {
     /** Make `url` a favorite of `space`'s profile. */
     suspend fun addFavorite(url: String, title: String, space: Space) = change { addFavorite(it, space.id, url, title) }
 
+    /** Held while a space is made: the one that appeared is the one made. */
+    private val making = Mutex()
+
     /**
      * A new space after the others, with the desktop's default icon and
-     * colour unless others are given.
+     * colour unless others are given. Returns it; none when it could not be
+     * made.
      */
-    suspend fun newSpace(title: String, icon: String? = null, accent: Accent? = null) {
-        val before = sidebar?.spaces.orEmpty().map { it.id }.toSet()
-        change { newSpace(it, title, icon) }
-        // The space this made, to give it its colour: the change after it.
-        val made = sidebar?.spaces?.firstOrNull { it.id !in before }
+    suspend fun newSpace(title: String, icon: String? = null, accent: Accent? = null): Space? {
+        val made = making.withLock {
+            val before = sidebar?.spaces.orEmpty().map { it.id }.toSet()
+            change { newSpace(it, title, icon) }
+            sidebar?.spaces?.firstOrNull { it.id !in before }
+        }
         if (accent != null && made != null) setColor(accent, made.id)
+        return made
     }
 
     /** Name the space, folder, pinned page or favorite `item` `title`. */

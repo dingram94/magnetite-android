@@ -228,6 +228,9 @@ class OrganizingTest {
     private fun demo(action: String): Int {
         val request = URL("$server/demo/$action").openConnection() as HttpURLConnection
         request.requestMethod = "POST"
+        // A demo server that stopped answering fails the test instead of holding up the run.
+        request.connectTimeout = 10_000
+        request.readTimeout = 30_000
         val answer = request.inputStream.bufferedReader().readText().trim()
         return checkNotNull(answer.toIntOrNull()) { "the demo server answered “$answer” to $action" }
     }

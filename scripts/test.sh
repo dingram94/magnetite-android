@@ -27,7 +27,10 @@ for class in "${CLASSES[@]}"; do
   out="$(adb shell am instrument -w -e class "$APP.$class" "$APP.test/androidx.test.runner.AndroidJUnitRunner")"
   echo "$out"
   for shot in $(adb shell run-as "$APP" ls files/shots 2> /dev/null | tr -d '\r'); do
-    adb exec-out run-as "$APP" cat "files/shots/$shot" > "$SHOTS/$shot"
+    # Each class's failure picture is kept apart.
+    name="$shot"
+    [ "$shot" = failure.png ] && name="failure-$class.png"
+    adb exec-out run-as "$APP" cat "files/shots/$shot" > "$SHOTS/$name"
   done
   # `am instrument` does not fail when a test does.
   grep -q '^OK (' <<< "$out" || failed=1

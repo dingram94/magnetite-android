@@ -385,6 +385,11 @@ fun PinnedSettings(browser: Browser, id: String, onBack: () -> Unit) {
         val rest = shown.filter { it.item.id !in taken }
         val place = after.take(to).count { it.item.id !in taken }
         val next = rest.getOrNull(place)?.item?.id
+        // Right below an empty folder's name: into it, as below one that holds pages.
+        val above = rest.getOrNull(place - 1)?.item as? RowItem.Folder
+        if (above != null && !above.smart && (next == null || rest.parent(next) != above.id)) {
+            return browser.change { it.movePinned(moved, above.id, null) }
+        }
         return browser.change { it.movePinned(moved, next?.let { rest.parent(it) }, next) }
     }
 

@@ -255,9 +255,9 @@ fun NewSpaceSheet(browser: Browser, shows: Boolean = false, onClose: () -> Unit)
     fun add() {
         if (title.isEmpty()) return
         browser.change { sync ->
-            sync.newSpace(title, icon, accent)
-            // The chain's last one (the phone's private space comes after it).
-            if (shows) browser.chainSpaces.lastOrNull()?.let(browser::show)
+            // Shown once it is made; the one in front stays when it could not be.
+            val made = sync.newSpace(title, icon, accent)
+            if (shows && made != null) browser.show(made)
         }
         onClose()
     }

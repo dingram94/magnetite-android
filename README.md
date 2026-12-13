@@ -69,7 +69,8 @@ sidebar the device asked for (pin, favorite, new space, rename, remove).
   desktop's filter lists; the web view has no rules to give them to, so
   each page asks the core's engine about every request it makes),
   downloads (`Downloads`: the system's download manager fetches them into
-  the device's Downloads folder), what the address field's text means
+  the device's Downloads folder; on Android 9 and older into the app's own
+  folder on shared storage, `Android/data/org.magnetitebrowser.android/files/Download`), what the address field's text means
   (`Address`) and offers while typing (`Suggestions`), the text size chosen
   for a site (`SiteZoom`), links without tracking parameters (`Links`), a
   pinned tree's rows moved (`PinnedTree`), site icons (`Favicons`: kept

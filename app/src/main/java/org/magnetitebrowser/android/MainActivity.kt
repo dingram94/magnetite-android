@@ -107,7 +107,7 @@ class MainActivity : ComponentActivity(), WebPage.Host {
         when (keyCode) {
             KeyEvent.KEYCODE_L -> if (event.isAltPressed) libraryAsked = Library.Downloads else browser.askAddress()
             KeyEvent.KEYCODE_T -> browser.newTab()
-            KeyEvent.KEYCODE_N -> if (event.isShiftPressed) browser.newTab(Browser.PRIVATE_SPACE) else return super.onKeyShortcut(keyCode, event)
+            KeyEvent.KEYCODE_N -> if (event.isShiftPressed && browser.offersPrivate) browser.newTab(Browser.PRIVATE_SPACE) else return super.onKeyShortcut(keyCode, event)
             KeyEvent.KEYCODE_Y -> libraryAsked = Library.History
             KeyEvent.KEYCODE_W -> tab?.let(browser::close)
             KeyEvent.KEYCODE_R -> page?.reload()

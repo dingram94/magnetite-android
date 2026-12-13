@@ -245,17 +245,17 @@ class WebPage(
 
     /**
      * The page asks to download the file at `address`. A tab that never
-     * showed a page was opened for the download, and goes.
+     * showed a page was opened for the download, and goes once it started.
      */
     private fun download(address: String, agent: String, disposition: String?, type: String?) {
         val cookies = profile?.let { ProfileStore.getInstance().getProfile(it)?.cookieManager } ?: CookieManager.getInstance()
-        downloads.start(
+        val started = downloads.start(
             Downloads.Source(
                 address, agent, disposition, type, cookies.getCookie(address),
                 referer = url.takeIf(Address::isWeb), listed = !private,
             ),
         )
-        if (view.copyBackForwardList().size == 0) closes?.invoke()
+        if (started && view.copyBackForwardList().size == 0) closes?.invoke()
     }
 
     fun startFinding() {

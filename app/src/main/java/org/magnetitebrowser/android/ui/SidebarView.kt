@@ -102,9 +102,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -403,7 +405,7 @@ private fun SpacePage(
                             TileGrid(gap = 8.dp, between = 8.dp) {
                                 for (row in rows.filter { it.depth == 0u }) key(row.item.id) {
                                     val id = row.item.id
-                                    val place = Modifier.tracked(carry, id).animatePlacement().then(dim(id))
+                                    val place = Modifier.tracked(carry, id).animatePlacement().then(dim(id)).menuAction(carry, id)
                                     when (val item = row.item) {
                                         is RowItem.Folder -> PinTile(
                                             item.title, null, place, smart = item.smart, pending = item.pending,
@@ -445,7 +447,7 @@ private fun SpacePage(
                                     TabCard(
                                         tab, browser.snapshots.image(tab.id),
                                         // The carried card is this one, a little larger: nothing of it stays behind.
-                                        Modifier.tracked(carry, tab.id).animatePlacement().then(dim(tab.id, gone = true)),
+                                        Modifier.tracked(carry, tab.id).animatePlacement().then(dim(tab.id, gone = true)).menuAction(carry, tab.id),
                                         front = tab.id == browser.front, pinned = tab.origin?.let { o -> space.pinned.any { it.item.id == o } } == true,
                                         onOpen = tap { browser.show(tab) }, onClose = { browser.close(tab) },
                                     )
@@ -887,7 +889,9 @@ internal fun TabCard(
                 .clip(shape)
                 .background(tileColor)
                 .border(if (front) 2.5.dp else 1.dp, if (front) tint else MaterialTheme.colorScheme.outlineVariant, shape)
-                .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClickLabel = "Show", onClick = onOpen) else Modifier),
+                .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClickLabel = "Show", onClick = onOpen) else Modifier)
+                // Its picture says nothing to a screen reader: the tab's name does.
+                .semantics { contentDescription = tab.label },
         ) {
             if (image != null) {
                 Image(image, null, Modifier.fillMaxSize(), alignment = Alignment.TopCenter, contentScale = ContentScale.Crop)
@@ -959,6 +963,11 @@ private fun Card(title: String, text: String, action: @Composable () -> Unit = {
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         action()
     }
+}
+
+/** For a screen reader, which cannot hold: the menu a hold shows for item `id` (`Carry.showMenu`). */
+private fun Modifier.menuAction(carry: Carry, id: String) = semantics {
+    customActions = listOf(CustomAccessibilityAction("More Actions") { carry.showMenu(id) })
 }
 
 /** What the private space is, at its top. */

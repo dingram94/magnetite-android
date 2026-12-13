@@ -123,6 +123,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -282,15 +283,21 @@ private fun Modifier.swiped(browser: Browser, swipe: BarSwipe, on: Boolean, up: 
             speed.addPosition(start.uptimeMillis, start.position)
             // Along the bar from its start, or it is no swipe through the tabs.
             val along = abs(total.x) >= abs(total.y)
-            val ended = drag(start.id) { change ->
-                total += change.positionChange()
-                speed.addPosition(change.uptimeMillis, change.position)
-                change.consume()
-                if (along) {
-                    val across = total.x.coerceIn(-swipe.way, swipe.way)
-                    // No tab that way: the address only gives a little.
-                    swipe.pull = if (across > 0 && browser.neighbour(newer = false) == null) across / 5 else across
+            val ended = try {
+                drag(start.id) { change ->
+                    total += change.positionChange()
+                    speed.addPosition(change.uptimeMillis, change.position)
+                    change.consume()
+                    if (along) {
+                        val across = total.x.coerceIn(-swipe.way, swipe.way)
+                        // No tab that way: the address only gives a little.
+                        swipe.pull = if (across > 0 && browser.neighbour(newer = false) == null) across / 5 else across
+                    }
                 }
+            } catch (e: CancellationException) {
+                // Taken away mid-swipe (typing began): the bar goes back to its place.
+                swipe.pull = 0f
+                throw e
             }
             val (across, rise) = total.x to -total.y
             // A short quick swipe counts as a long slow one, but not a mere twitch.
@@ -724,7 +731,11 @@ private fun HistoryButton(page: WebPage, forward: Boolean) {
                     },
                     onClick = {
                         close()
-                        page.view.goBackOrForward(index - at)
+                        // Only if the page is where it was as the menu opened: else the step leads elsewhere.
+                        val now = page.view.copyBackForwardList()
+                        if (now.currentIndex == at && index < now.size && now.getItemAtIndex(index).url == item.url) {
+                            page.view.goBackOrForward(index - at)
+                        }
                     },
                 )
             }

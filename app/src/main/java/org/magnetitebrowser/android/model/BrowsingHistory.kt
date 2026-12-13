@@ -37,10 +37,13 @@ class BrowsingHistory(context: Context) {
     var changes by mutableIntStateOf(0)
         private set
 
+    /** A period was chosen since the start: the one kept is not read over it. */
+    private var chosen = false
+
     init {
         queue.execute {
             val days = core.keepDays().toInt()
-            main.post { keepDays = days }
+            main.post { if (!chosen) keepDays = days }
         }
     }
 
@@ -68,6 +71,7 @@ class BrowsingHistory(context: Context) {
     fun clear(since: Long?) = run { it.clear(since?.div(1000)) }
 
     fun keep(days: Int) {
+        chosen = true
         keepDays = days
         run { it.setKeepDays(days.toUInt()) }
     }

@@ -8,6 +8,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -179,6 +181,8 @@ internal class Carry(
     /** When a carried row last landed. */
     private var landed = 0L
     private var menuSoon: Job? = null
+    /** Puts the chain's tiles back after the last drop, if the chain took no change. */
+    private var settling: Job? = null
 
     private val slop = with(density) { 8.dp.toPx() }
     private val edge = with(density) { 72.dp.toPx() }
@@ -276,6 +280,38 @@ internal class Carry(
     }
 
     /**
+     * The menu of item `id`, as a hold shows it, without one: for a screen
+     * reader, which cannot hold. Returns whether it shows.
+     */
+    fun showMenu(id: String): Boolean {
+        if (menu != null || lift != null) return false
+        val item = held(id) ?: return false
+        val frame = frame(id) ?: return false
+        lift = Lift(item, frame, Offset.Zero)
+        menu = item
+        return true
+    }
+
+    /**
+     * The hold was taken away: nothing is dropped, and a carried tile's
+     * preview goes. A tab's card stays where it was carried to: that order
+     * is this phone's alone. Held and not moved, it is a hold as any other
+     * (the menu that comes up takes the gesture), and its menu stays.
+     */
+    fun cancel() {
+        val lifted = lift?.takeIf { !it.landing } ?: return
+        if (!lifted.moved) return release()
+        landed = System.currentTimeMillis()
+        finger = null
+        menuSoon?.cancel()
+        hovered = null
+        takes = null
+        shownPinned = null
+        menu = null
+        lift = null
+    }
+
+    /**
      * The drag is at `point` of the list. Over another item than before,
      * what is carried takes that item's place, there and then. Over a
      * folder it only marks it (`takes`): were it to go in at once, it would
@@ -347,7 +383,8 @@ internal class Carry(
         }
         // The tiles shown give way to the chain's once it has the change,
         // or after a moment if it took none.
-        scope.launch {
+        settling?.cancel()
+        settling = scope.launch {
             delay(3000)
             if (lift == null) shownPinned = null
         }
@@ -390,7 +427,7 @@ internal fun Modifier.carries(carry: Carry): Modifier = this
             onDragStart = carry::hold,
             onDrag = { change, _ -> if (carry.move(change.position)) change.consume() },
             onDragEnd = carry::release,
-            onDragCancel = carry::release,
+            onDragCancel = carry::cancel,
         )
     }
 
@@ -483,8 +520,11 @@ private fun ActionPanel(carry: Carry, lift: Lift, acts: List<Act>) {
     Surface(
         Modifier
             .layout { measurable, constraints ->
-                val panel = measurable.measure(Constraints.fixedWidth(minOf(272.dp.roundToPx(), constraints.maxWidth)))
                 val gap = 10.dp.toPx()
+                // As high as the list shows at most: a long menu scrolls.
+                val width = minOf(272.dp.roundToPx(), constraints.maxWidth)
+                val highest = (carry.viewport - 2 * gap).roundToInt().coerceAtLeast(0)
+                val panel = measurable.measure(Constraints(minWidth = width, maxWidth = width, maxHeight = highest))
                 val top = carry.scroll.value.toFloat()
                 val bottom = top + carry.viewport
                 val below = lift.frame.bottom + gap
@@ -506,7 +546,7 @@ private fun ActionPanel(carry: Carry, lift: Lift, acts: List<Act>) {
         shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shadowElevation = with(density) { 10.dp },
     ) {
-        Column {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
             acts.forEachIndexed { i, act ->
                 if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 val color = if (act.danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface

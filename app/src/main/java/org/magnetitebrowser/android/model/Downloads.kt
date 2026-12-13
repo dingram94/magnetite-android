@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.webkit.URLUtil
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -100,9 +101,13 @@ class Downloads(private val context: Context, private val scope: CoroutineScope)
     /** The type of the file of `item`, as the server named it. */
     fun type(item: Item): String? = runCatching { manager.getMimeTypeForDownloadedFile(item.number) }.getOrNull()
 
-    /** A page asks to download what `source` names. Only the web's files: a page's own data is not fetched. */
-    fun start(source: Source) {
-        if (!Address.isWeb(source.url)) return
+    /**
+     * A page asks to download what `source` names. Only the web's files: a
+     * page's own data is not fetched. Returns whether the download started;
+     * when the download manager refused it, a notice says so.
+     */
+    fun start(source: Source): Boolean {
+        if (!Address.isWeb(source.url)) return false
         val name = URLUtil.guessFileName(source.url, source.disposition, source.type)
         val request = DownloadManager.Request(source.url.toUri())
             .setTitle(name)
@@ -116,7 +121,11 @@ class Downloads(private val context: Context, private val scope: CoroutineScope)
         } else {
             request.setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, name)
         }
-        val number = runCatching { manager.enqueue(request) }.getOrNull() ?: return
+        val number = runCatching { manager.enqueue(request) }.getOrNull()
+        if (number == null) {
+            Toast.makeText(context, "The download could not start.", Toast.LENGTH_SHORT).show()
+            return false
+        }
         val item = Item(name = name, number = number)
         sources[item.id] = source
         if (!source.listed) unlisted += item.id
@@ -125,6 +134,7 @@ class Downloads(private val context: Context, private val scope: CoroutineScope)
         hiding?.cancel()
         save()
         watch()
+        return true
     }
 
     fun cancel(item: Item) {
@@ -133,11 +143,10 @@ class Downloads(private val context: Context, private val scope: CoroutineScope)
         ended(item.id)
     }
 
-    /** Start a failed or canceled download again, from the beginning. */
+    /** Start a failed or canceled download again, from the beginning; it stays listed until the new one runs. */
     fun retry(item: Item) {
         val source = sources[item.id] ?: return
-        remove(item, deleting = true)
-        start(source)
+        if (start(source)) remove(item, deleting = true)
     }
 
     /** Take `item` off the list; with `deleting`, its file goes too. A running one is stopped. */
@@ -188,7 +197,10 @@ class Downloads(private val context: Context, private val scope: CoroutineScope)
                 for (item in running) {
                     // Taken off the list meanwhile.
                     if (items.none { it.id == item.id && it.state == State.Running }) continue
-                    when (val seen = now[item.id]) {
+                    val asked = now[item.id] ?: continue
+                    // The download manager could not be asked: again next time.
+                    if (asked.isFailure) continue
+                    when (val seen = asked.getOrNull()) {
                         // The download manager does not know it any more: removed in its own list.
                         null -> {
                             update(item.id) { it.copy(state = State.Canceled) }
@@ -214,7 +226,8 @@ class Downloads(private val context: Context, private val scope: CoroutineScope)
 
     private class Seen(val state: State, val done: Long, val size: Long?, val name: String?)
 
-    private fun look(number: Long): Seen? = runCatching {
+    /** How download `number` does; none: the download manager does not know it. A failure: it could not be asked. */
+    private fun look(number: Long): Result<Seen?> = runCatching {
         manager.query(DownloadManager.Query().setFilterById(number)).use { rows ->
             if (!rows.moveToFirst()) return@use null
             fun long(column: String) = rows.getLong(rows.getColumnIndexOrThrow(column))
@@ -227,7 +240,7 @@ class Downloads(private val context: Context, private val scope: CoroutineScope)
             val name = rows.getString(rows.getColumnIndexOrThrow(DownloadManager.COLUMN_LOCAL_URI))?.toUri()?.lastPathSegment
             Seen(state, long(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR), long(DownloadManager.COLUMN_TOTAL_SIZE_BYTES).takeIf { it > 0 }, name)
         }
-    }.getOrNull()
+    }
 
     private fun save() {
         val kept = JSONArray(

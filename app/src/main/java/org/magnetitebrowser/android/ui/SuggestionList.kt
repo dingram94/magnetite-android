@@ -158,7 +158,9 @@ fun linkCopied(context: Context): Boolean {
 fun copiedLink(context: Context): String? {
     val clipboard = context.getSystemService(ClipboardManager::class.java) ?: return null
     val text = runCatching { clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString() }.getOrNull() ?: return null
-    return Address.address(text) ?: Regex("https?://[^\\s<>\"]+", RegexOption.IGNORE_CASE).find(text)?.value?.takeIf(Address::isWeb)
+    // The whole text only when it is one word: else a link in prose would take the prose along.
+    val word = text.trim().takeIf { it.none(Char::isWhitespace) }
+    return word?.let(Address::address) ?: Regex("https?://[^\\s<>\"]+", RegexOption.IGNORE_CASE).find(text)?.value?.takeIf(Address::isWeb)
 }
 
 @Composable

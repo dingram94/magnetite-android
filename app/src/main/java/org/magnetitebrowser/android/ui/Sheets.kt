@@ -283,7 +283,11 @@ fun TabSheet(browser: Browser, page: WebPage, onClose: () -> Unit) {
         }
         SheetGroup(
             { SheetRow("New Tab", rememberVectorPainter(Icons.Default.Add), onClick = closing { browser.newTab() }) },
-            { SheetRow("New Private Tab", painterResource(R.drawable.ic_space_mask), onClick = closing { browser.newTab(Browser.PRIVATE_SPACE) }) },
+            if (browser.offersPrivate) {
+                { SheetRow("New Private Tab", painterResource(R.drawable.ic_space_mask), onClick = closing { browser.newTab(Browser.PRIVATE_SPACE) }) }
+            } else {
+                null
+            },
         )
         if (tab != null) {
             SheetGroup({ SheetRow("Close Tab", rememberVectorPainter(Icons.Default.Close), danger = true, onClick = closing { browser.close(tab) }) })
@@ -402,7 +406,7 @@ fun SpacesSheet(browser: Browser, onAdd: () -> Unit, onClose: () -> Unit) {
         )
         val own = browser.spaces.filter { it.id != Browser.PRIVATE_SPACE.id }
         SheetGroup(*own.map<Space, @Composable () -> Unit> { space -> { row(space) } }.toTypedArray())
-        SheetGroup({ row(Browser.PRIVATE_SPACE) })
+        if (browser.offersPrivate) SheetGroup({ row(Browser.PRIVATE_SPACE) })
         if (browser.sync.joined && browser.sync.sidebar != null) {
             SheetGroup({
                 SheetRow("New Space", rememberVectorPainter(Icons.Default.Add), onClick = {
