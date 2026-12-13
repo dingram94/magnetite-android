@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,6 +65,7 @@ import androidx.compose.ui.unit.round
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.magnetitebrowser.android.model.Browser
 import org.magnetitebrowser.android.model.Place
@@ -390,11 +392,12 @@ internal class Carry(
             is Held.Open -> return
         }
         // The tiles shown give way to the chain's once it has the change,
-        // or after a moment if it took none.
+        // or after a moment if it took none: then once nothing is held.
         settling?.cancel()
         settling = scope.launch {
             delay(3000)
-            if (lift == null) shownPinned = null
+            snapshotFlow { lift }.first { it == null }
+            shownPinned = null
         }
     }
 

@@ -195,13 +195,13 @@ class Sync(context: Context) {
     /**
      * A new space after the others, with the desktop's default icon and
      * colour unless others are given. Returns it; none when it could not be
-     * made.
+     * made. The core does not say which space it made: it is the last new
+     * one in the sidebar the change gave back.
      */
     suspend fun newSpace(title: String, icon: String? = null, accent: Accent? = null): Space? {
         val made = making.withLock {
             val before = sidebar?.spaces.orEmpty().map { it.id }.toSet()
-            change { newSpace(it, title, icon) }
-            sidebar?.spaces?.lastOrNull { it.id !in before }
+            change { newSpace(it, title, icon) }?.spaces?.lastOrNull { it.id !in before }
         }
         if (accent != null && made != null) setColor(accent, made.id)
         return made
@@ -281,15 +281,18 @@ class Sync(context: Context) {
     /**
      * Keep a change until it is written (`make` gets the core's folder) and
      * show the sidebar and archive with it; as `show`, not after leaving.
+     * Returns the sidebar with the change; none when it failed.
      */
-    private suspend fun change(make: (String) -> Sidebar?) {
+    private suspend fun change(make: (String) -> Sidebar?): Sidebar? {
         try {
             val (shown, closed) = withContext(Dispatchers.IO) { make(dir) to cachedArchive(dir) }
-            if (!joined) return
+            if (!joined) return null
             shown?.let { sidebar = it }
             archive = closed
+            return shown
         } catch (e: Exception) {
             lastError = text(e)
+            return null
         }
     }
 

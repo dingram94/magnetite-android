@@ -605,11 +605,12 @@ class Browser(
 
     /** Erase what `site` keeps here, in every space: its storage and its cookies; its pages load again. */
     suspend fun clearWebsiteData(site: String) {
+        // The site's own addresses too: a space can keep its cookies without its storage.
+        val own = listOf("https://$site", "https://www.$site", "http://$site", "http://www.$site")
         for ((cookies, storage) in stores()) {
-            for (origin in origins(storage).filter { Address.site(it) == site }) {
-                storage.deleteOrigin(origin)
-                expireCookies(cookies, origin)
-            }
+            val kept = origins(storage).filter { Address.site(it) == site }
+            kept.forEach(storage::deleteOrigin)
+            (kept + own).distinct().forEach { expireCookies(cookies, it) }
             cookies.flush()
         }
         pages.values.filter { page ->
