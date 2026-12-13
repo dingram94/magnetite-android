@@ -605,12 +605,12 @@ class Browser(
 
     /** Erase what `site` keeps here, in every space: its storage and its cookies; its pages load again. */
     suspend fun clearWebsiteData(site: String) {
-        // The site's own addresses too: a space can keep its cookies without its storage.
+        // By the site's own addresses, not its storage: a space can keep
+        // its cookies without its storage (and cookies ignore the port).
         val own = listOf("https://$site", "https://www.$site", "http://$site", "http://www.$site")
         for ((cookies, storage) in stores()) {
-            val kept = origins(storage).filter { Address.site(it) == site }
-            kept.forEach(storage::deleteOrigin)
-            (kept + own).distinct().forEach { expireCookies(cookies, it) }
+            origins(storage).filter { Address.site(it) == site }.forEach(storage::deleteOrigin)
+            own.forEach { expireCookies(cookies, it, site) }
             cookies.flush()
         }
         pages.values.filter { page ->
@@ -620,16 +620,19 @@ class Browser(
     }
 
     /**
-     * Let every cookie the engine sends to `origin` run out: set for its
-     * host, or for a domain above it (`www.example.org`, `example.org`).
+     * Let every cookie of `site` the engine sends to `origin` run out: set
+     * for its host, or for a domain above it up to `site` (`www.example.org`,
+     * `example.org`). Not one of a domain above `site`: clearing
+     * `docs.example.org` signs out of no other part of `example.org`.
      * Over https as secure ones: the engine replaces a `__Secure-` or
      * `__Host-` cookie only with a secure one.
      */
-    private fun expireCookies(cookies: CookieManager, origin: String) {
+    private fun expireCookies(cookies: CookieManager, origin: String, site: String) {
         val uri = origin.toUri()
         val host = uri.host ?: return
         val secure = if (uri.scheme == "https") "; Secure" else ""
-        val domains = generateSequence(host) { it.substringAfter('.', "") }.takeWhile { '.' in it }.toList()
+        val domains = generateSequence(host) { it.substringAfter('.', "") }
+            .takeWhile { '.' in it && (it == site || it.endsWith(".$site")) }.toList()
         val names = cookies.getCookie(origin)?.split(";").orEmpty().map { it.substringBefore("=").trim() }.filter { it.isNotEmpty() }
         for (name in names) {
             cookies.setCookie(origin, "$name=; Max-Age=0; Path=/$secure")
