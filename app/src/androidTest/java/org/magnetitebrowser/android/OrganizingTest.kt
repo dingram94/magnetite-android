@@ -163,7 +163,7 @@ class OrganizingTest {
 
         // The sites that keep something here.
         device.swipe(device.displayWidth / 2, device.displayHeight * 3 / 4, device.displayWidth / 2, device.displayHeight / 4, 20)
-        tap(By.text("Data and Privacy"))
+        tapStill(By.text("Data and Privacy"))
         tap(By.text("Website Data"))
         find(By.text("Search Sites"))
         tap(By.desc("Back"))
@@ -215,6 +215,18 @@ class OrganizingTest {
     }
 
     /** Tap `what`; once more when it went while it was looked for (one page giving way to the next). */
+    /** Taps `what` once it stands still: a tap on a list that still moves only stops it. */
+    private fun tapStill(what: BySelector) {
+        var before = find(what).visibleBounds
+        repeat(20) {
+            Thread.sleep(100)
+            val now = find(what).visibleBounds
+            if (now == before) return tap(what)
+            before = now
+        }
+        tap(what)
+    }
+
     private fun tap(what: BySelector) {
         try {
             find(what).click()

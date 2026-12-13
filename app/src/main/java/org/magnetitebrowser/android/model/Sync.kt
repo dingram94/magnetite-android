@@ -153,6 +153,8 @@ class Sync(context: Context) {
 
     /** Held while the chain is written to (`exchange`). */
     private val exchanging = Mutex()
+    /** The error the last exchange left: the next one that works clears it, and not another's. */
+    private var exchangeError: String? = null
 
     /**
      * Write the changes made here into the chain, and tell it which `tabs`
@@ -167,12 +169,14 @@ class Sync(context: Context) {
             // One at a time: each writes the chain's next version, and those
             // that ran at once would refuse each other.
             val taken = exchanging.withLock { withContext(Dispatchers.IO) { exchange(server, code, device, tabs, dir) } }
-            lastError = null
+            if (lastError == exchangeError) lastError = null
+            exchangeError = null
             // What was written is no longer waiting.
             show()
             taken
         } catch (e: Exception) {
             lastError = text(e)
+            exchangeError = lastError
             emptyList()
         }
     }
@@ -197,7 +201,7 @@ class Sync(context: Context) {
         val made = making.withLock {
             val before = sidebar?.spaces.orEmpty().map { it.id }.toSet()
             change { newSpace(it, title, icon) }
-            sidebar?.spaces?.firstOrNull { it.id !in before }
+            sidebar?.spaces?.lastOrNull { it.id !in before }
         }
         if (accent != null && made != null) setColor(accent, made.id)
         return made

@@ -10,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -170,26 +169,17 @@ fun SidebarView(
     var newSpaceShown by remember { mutableStateOf(false) }
     var spacesShown by remember { mutableStateOf(false) }
 
-    /** A finger moved the pages since they last settled: the page they settle on is the space in front. */
-    var swiped by remember { mutableStateOf(false) }
-    // A page swiped to is the space in front; a space picked otherwise is
-    // swiped to. Only a finger's swipe picks a space: a switch picked
-    // otherwise and cut short by the next one can stop near another page.
+    // The page the pages come to rest on is the space in front, whatever
+    // moved them: a finger, a trackpad, a screen reader. A space picked
+    // otherwise is moved to. A move cut short by the next stops between two
+    // pages, which is no rest, so it picks nothing (the margin is rounding's).
     LaunchedEffect(pager) {
-        launch {
-            pager.interactionSource.interactions.collect { if (it is DragInteraction.Start) swiped = true }
-        }
-        snapshotFlow { pager.settledPage }.collect { page ->
-            if (!swiped) return@collect
-            swiped = false
-            browser.spaces.getOrNull(page)?.takeIf { it.id != browser.space.id }?.let(browser::show)
+        snapshotFlow { !pager.isScrollInProgress && abs(pager.currentPageOffsetFraction) < 0.001f }.collect { rests ->
+            if (rests) browser.spaces.getOrNull(pager.currentPage)?.takeIf { it.id != browser.space.id }?.let(browser::show)
         }
     }
-    LaunchedEffect(front) {
-        swiped = false
-        // Also when the switch before was cut short between two pages.
-        if (front != pager.currentPage || pager.currentPageOffsetFraction != 0f) pager.animateScrollToPage(front)
-    }
+    // Also when the move before was cut short; at rest on `front` it does nothing.
+    LaunchedEffect(front) { pager.animateScrollToPage(front) }
 
     Column(Modifier.fillMaxSize().spaceWash(browser.space).windowInsetsPadding(insets)) {
         HorizontalPager(pager, Modifier.weight(1f), key = { spaces[it].id }) { index ->
@@ -417,7 +407,7 @@ private fun SpacePage(
                             TileGrid(gap = 8.dp, between = 8.dp) {
                                 for (row in rows.filter { it.depth == 0u }) key(row.item.id) {
                                     val id = row.item.id
-                                    val place = Modifier.tracked(carry, id).animatePlacement().then(dim(id)).menuAction(carry, id)
+                                    val place = Modifier.tracked(carry, id).animatePlacement().then(dim(id)).menuAction { carry.showMenu(id) }
                                     when (val item = row.item) {
                                         is RowItem.Folder -> PinTile(
                                             item.title, null, place, smart = item.smart, pending = item.pending,
@@ -459,9 +449,9 @@ private fun SpacePage(
                                     TabCard(
                                         tab, browser.snapshots.image(tab.id),
                                         // The carried card is this one, a little larger: nothing of it stays behind.
-                                        Modifier.tracked(carry, tab.id).animatePlacement().then(dim(tab.id, gone = true)).menuAction(carry, tab.id),
+                                        Modifier.tracked(carry, tab.id).animatePlacement().then(dim(tab.id, gone = true)),
                                         front = tab.id == browser.front, pinned = tab.origin?.let { o -> space.pinned.any { it.item.id == o } } == true,
-                                        onOpen = tap { browser.show(tab) }, onClose = { browser.close(tab) },
+                                        onOpen = tap { browser.show(tab) }, onClose = { browser.close(tab) }, onMore = { carry.showMenu(tab.id) },
                                     )
                                 }
                             }
@@ -890,6 +880,8 @@ internal fun TabCard(
     pinned: Boolean = false,
     onOpen: (() -> Unit)? = null,
     onClose: (() -> Unit)? = null,
+    /** For a screen reader: the card's menu, as a hold shows it. */
+    onMore: (() -> Boolean)? = null,
 ) {
     val shape = RoundedCornerShape(16.dp)
     val tint = MaterialTheme.colorScheme.primary
@@ -903,7 +895,8 @@ internal fun TabCard(
                 .border(if (front) 2.5.dp else 1.dp, if (front) tint else MaterialTheme.colorScheme.outlineVariant, shape)
                 .then(if (onOpen != null) Modifier.clickable(role = Role.Button, onClickLabel = "Show", onClick = onOpen) else Modifier)
                 // Its picture says nothing to a screen reader: the tab's name does.
-                .semantics { contentDescription = tab.label },
+                .semantics { contentDescription = tab.label }
+                .then(onMore?.let { Modifier.menuAction(it) } ?: Modifier),
         ) {
             if (image != null) {
                 Image(image, null, Modifier.fillMaxSize(), alignment = Alignment.TopCenter, contentScale = ContentScale.Crop)
@@ -977,9 +970,9 @@ private fun Card(title: String, text: String, action: @Composable () -> Unit = {
     }
 }
 
-/** For a screen reader, which cannot hold: the menu a hold shows for item `id` (`Carry.showMenu`). */
-private fun Modifier.menuAction(carry: Carry, id: String) = semantics {
-    customActions = listOf(CustomAccessibilityAction("More Actions") { carry.showMenu(id) })
+/** For a screen reader, which cannot hold: the menu a hold shows (`Carry.showMenu`). */
+private fun Modifier.menuAction(show: () -> Boolean) = semantics {
+    customActions = listOf(CustomAccessibilityAction("More Actions", show))
 }
 
 /** What the private space is, at its top. */

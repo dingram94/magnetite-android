@@ -190,6 +190,8 @@ class Downloads(private val context: Context, private val scope: CoroutineScope)
     private fun watch() {
         if (watching?.isActive == true) return
         watching = scope.launch {
+            /** Times in a row the download manager could not be asked about a download, by id. */
+            val unasked = HashMap<String, Int>()
             while (true) {
                 val running = items.filter { it.state == State.Running }
                 if (running.isEmpty()) break
@@ -198,8 +200,16 @@ class Downloads(private val context: Context, private val scope: CoroutineScope)
                     // Taken off the list meanwhile.
                     if (items.none { it.id == item.id && it.state == State.Running }) continue
                     val asked = now[item.id] ?: continue
-                    // The download manager could not be asked: again next time.
-                    if (asked.isFailure) continue
+                    // The download manager could not be asked: again next time, for ten seconds.
+                    if (asked.isFailure) {
+                        val times = (unasked[item.id] ?: 0) + 1
+                        unasked[item.id] = times
+                        if (times < 20) continue
+                        update(item.id) { it.copy(state = State.Failed) }
+                        ended(item.id)
+                        continue
+                    }
+                    unasked.remove(item.id)
                     when (val seen = asked.getOrNull()) {
                         // The download manager does not know it any more: removed in its own list.
                         null -> {

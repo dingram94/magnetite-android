@@ -95,7 +95,7 @@ class JoinAndBrowseTest {
         device.swipe(device.displayWidth / 5, device.displayHeight / 2, device.displayWidth * 4 / 5, device.displayHeight / 2, 10)
         find(By.desc("Wikipedia"))
 
-        tap(By.desc("Example"))
+        tapShown(By.desc("Example"))
         find(By.textContains("Learn more"), 30_000)
         assertTrue(has(By.text("example.org")))
         keep("3-page")

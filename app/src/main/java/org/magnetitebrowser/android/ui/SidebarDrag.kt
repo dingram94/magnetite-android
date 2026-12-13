@@ -181,6 +181,8 @@ internal class Carry(
     /** When a carried row last landed. */
     private var landed = 0L
     private var menuSoon: Job? = null
+    /** The finger down now lifted the item; a later hold, on its menu, carries nothing. */
+    private var holding = false
     /** Puts the chain's tiles back after the last drop, if the chain took no change. */
     private var settling: Job? = null
 
@@ -220,6 +222,7 @@ internal class Carry(
         val frame = frame(id) ?: return
         val lifted = Lift(item, frame, point - frame.topLeft)
         lift = lifted
+        holding = true
         hovered = id
         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         // Still held where it was, a moment later: its menu.
@@ -232,6 +235,7 @@ internal class Carry(
 
     /** The finger that holds an item is at `point` of the list. Returns whether it carries something. */
     fun move(point: Offset): Boolean {
+        if (!holding) return false
         val lifted = lift?.takeIf { !it.landing } ?: return false
         if (!lifted.moved && (point - lifted.frame.topLeft - lifted.grab).getDistance() > slop) {
             lifted.moved = true
@@ -248,6 +252,8 @@ internal class Carry(
 
     /** The finger let go, or the hold was taken away. */
     fun release() {
+        if (!holding) return
+        holding = false
         val lifted = lift?.takeIf { !it.landing } ?: return
         // The finger comes up over a row: that is no tap on it.
         landed = System.currentTimeMillis()
@@ -299,8 +305,10 @@ internal class Carry(
      * (the menu that comes up takes the gesture), and its menu stays.
      */
     fun cancel() {
-        val lifted = lift?.takeIf { !it.landing } ?: return
-        if (!lifted.moved) return release()
+        if (!holding) return
+        val lifted = lift?.takeIf { !it.landing }
+        if (lifted == null || !lifted.moved) return release()
+        holding = false
         landed = System.currentTimeMillis()
         finger = null
         menuSoon?.cancel()
