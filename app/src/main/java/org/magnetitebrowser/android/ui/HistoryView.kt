@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -25,6 +26,7 @@ import org.magnetitebrowser.android.R
 import org.magnetitebrowser.android.model.Address
 import org.magnetitebrowser.android.model.Browser
 import org.magnetitebrowser.android.model.label
+import uniffi.magnetite_mobile_core.Visit
 
 /**
  * The pages visited on this device, newest first and by day, with a search
@@ -37,8 +39,11 @@ fun HistoryView(browser: Browser, onDone: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var clearing by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    val visits = browser.history.visits(query.trim())
-    val any = query.isBlank() && visits.isNotEmpty() || browser.history.visits(limit = 1).isNotEmpty()
+    val history = browser.history
+    // Read off the main thread, again after every change; null until the first answer.
+    val loaded by produceState<List<Visit>?>(null, query, history.changes) { value = history.visits(query.trim()) }
+    val any by produceState(false, history.changes) { value = history.visits(limit = 1).isNotEmpty() }
+    val visits = loaded.orEmpty()
     val icon = painterResource(R.drawable.ic_history)
 
     PageScaffold(
@@ -80,6 +85,7 @@ fun HistoryView(browser: Browser, onDone: () -> Unit) {
                     }
                 }
             }
+            loaded == null -> {}
             query.isNotBlank() -> NothingFound(query)
             browser.history.keepDays == 0 -> Empty(icon, "History Is Off", "Settings can keep the pages you visit.")
             else -> Empty(icon, "No History", "Pages you visit show here. They stay on this device and are never synced.")

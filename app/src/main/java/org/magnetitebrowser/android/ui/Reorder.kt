@@ -36,6 +36,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import org.magnetitebrowser.android.R
 
@@ -43,9 +44,10 @@ import org.magnetitebrowser.android.R
  * A list to sort: `items` one below the other, each drawn by `row`, which
  * places the `handle` it is given at its end. Dragging a row by its handle
  * carries it at full size, and the rows it passes make room; let go, it
- * stays there and `onMove` hears from which place to which it went (the
- * place it has once it is taken out of the list). Until `items` come back
- * in their new order, the list shows them as they were left.
+ * stays there and `onMove` hears from which place to which it went in
+ * `shown`, the list as it was on screen (the place it has once it is taken
+ * out of the list). Until `items` come back in their new order, or the
+ * change `onMove` started is done, the list shows them as they were left.
  *
  * `scroll` is what scrolls the page the list is on: carried to the page's
  * upper or lower edge, a row makes it scroll on.
@@ -54,7 +56,7 @@ import org.magnetitebrowser.android.R
 fun <T> ReorderColumn(
     items: List<T>,
     key: (T) -> String,
-    onMove: (from: Int, to: Int) -> Unit,
+    onMove: (shown: List<T>, from: Int, to: Int) -> Job,
     modifier: Modifier = Modifier,
     scroll: ScrollState? = null,
     row: @Composable (item: T, handle: @Composable () -> Unit) -> Unit,
@@ -89,12 +91,16 @@ fun <T> ReorderColumn(
         }
     }
     val current = rememberUpdatedState(Triple(shown, from, to))
+    // The handle's gesture outlives the composition it started in.
+    val move by rememberUpdatedState(onMove)
 
     fun drop() {
         val (list, start, end) = current.value
         if (start >= 0 && end != start) {
-            left = list.toMutableList().apply { add(end, removeAt(start)) }
-            onMove(start, end)
+            val order = list.toMutableList().apply { add(end, removeAt(start)) }
+            left = order
+            // A change the chain makes nothing of brings no new `items`.
+            move(list, start, end).invokeOnCompletion { if (left === order) left = null }
         }
         carried = null
         offset = 0f

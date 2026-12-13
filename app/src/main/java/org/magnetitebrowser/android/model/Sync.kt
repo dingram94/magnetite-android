@@ -8,6 +8,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import uniffi.magnetite_mobile_core.Accent
 import uniffi.magnetite_mobile_core.Archived
@@ -149,6 +151,9 @@ class Sync(context: Context) {
         return Device(id, deviceName)
     }
 
+    /** Held while the chain is written to (`exchange`). */
+    private val exchanging = Mutex()
+
     /**
      * Write the changes made here into the chain, and tell it which `tabs`
      * are open here. Returns the ids of the tabs another device took over;
@@ -159,7 +164,9 @@ class Sync(context: Context) {
         val code = secret.read() ?: return emptyList()
         val device = device()
         return try {
-            val taken = withContext(Dispatchers.IO) { exchange(server, code, device, tabs, dir) }
+            // One at a time: each writes the chain's next version, and those
+            // that ran at once would refuse each other.
+            val taken = exchanging.withLock { withContext(Dispatchers.IO) { exchange(server, code, device, tabs, dir) } }
             // What was written is no longer waiting.
             show()
             taken

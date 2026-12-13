@@ -315,8 +315,9 @@ private fun SpacePage(
     val carry = remember { Carry(browser, scope, scroll, haptics, density) }
     carry.space = space
     carry.editable = editable
-    // The chain has the change: its tiles are the ones to show.
-    LaunchedEffect(space.pinned) { carry.shownPinned = null }
+    // The chain has the change: its tiles are the ones to show. Not while a
+    // tile is carried: its preview stays until it is let go.
+    LaunchedEffect(space.pinned) { if (carry.lift?.landing != false) carry.shownPinned = null }
     BackHandler(carry.menu != null) { carry.closeMenu() }
     var newFolderShown by remember { mutableStateOf(false) }
     /** The folder whose pages are shown, in a sheet. */

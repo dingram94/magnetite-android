@@ -70,7 +70,7 @@ class MainActivity : ComponentActivity(), WebPage.Host {
     override fun onPause() {
         super.onPause()
         // Before the app leaves the screen: the page as it was left.
-        browser.snapshot()
+        browser.leaveScreen()
     }
 
     override fun onStop() {

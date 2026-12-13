@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
 import org.magnetitebrowser.android.R
 import org.magnetitebrowser.android.model.Address
 import org.magnetitebrowser.android.model.Browser
@@ -257,8 +258,8 @@ fun FavoritesSettings(browser: Browser, onBack: () -> Unit) {
             ) {
                 ReorderColumn(
                     favorites, key = { it.page.id }, scroll = scroll,
-                    onMove = { from, to ->
-                        val ids = favorites.map { it.page.id }
+                    onMove = { shown, from, to ->
+                        val ids = shown.map { it.page.id }
                         val next = before(ids, from, to)
                         browser.change { it.moveFavorite(ids[from], next) }
                     },
@@ -372,23 +373,19 @@ fun PinnedSettings(browser: Browser, id: String, onBack: () -> Unit) {
     }
 
     /**
-     * One row was dragged from place `from` to place `to`: it goes before
-     * the row that follows it now, into the folder that row is in. A folder
-     * takes what is inside it along.
+     * One row of `shown` was dragged from place `from` to place `to`: it
+     * goes before the row that follows it now, into the folder that row is
+     * in. A folder takes what is inside it along.
      */
-    fun move(from: Int, to: Int) {
-        val moved = rows[from].item.id
-        val taken = rows.subtree(moved).map { it.item.id }.toSet()
+    fun move(shown: List<PinnedRow>, from: Int, to: Int): Job {
+        val moved = shown[from].item.id
+        val taken = shown.subtree(moved).map { it.item.id }.toSet()
         // The rows that stay, and how many of them stand before the place.
-        val after = rows.toMutableList().apply { add(to, removeAt(from)) }
-        val rest = rows.filter { it.item.id !in taken }
+        val after = shown.toMutableList().apply { add(to, removeAt(from)) }
+        val rest = shown.filter { it.item.id !in taken }
         val place = after.take(to).count { it.item.id !in taken }
         val next = rest.getOrNull(place)?.item?.id
-        if (next != null) {
-            browser.change { it.movePinned(moved, rest.parent(next), next) }
-        } else {
-            browser.change { it.movePinned(moved, null, null) }
-        }
+        return browser.change { it.movePinned(moved, next?.let { rest.parent(it) }, next) }
     }
 
     /** Held: renaming, the folders the row can move to (last in each), and unpinning or deleting. */

@@ -24,6 +24,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
@@ -38,6 +40,7 @@ import org.magnetitebrowser.android.model.Browser
 import org.magnetitebrowser.android.model.Suggestion
 import org.magnetitebrowser.android.model.label
 import org.magnetitebrowser.android.model.suggestions
+import uniffi.magnetite_mobile_core.Visit
 
 /**
  * What the address field offers while typing `text` (`Browser.suggestions`),
@@ -48,7 +51,13 @@ import org.magnetitebrowser.android.model.suggestions
  */
 @Composable
 fun SuggestionList(browser: Browser, text: String, chosen: () -> Unit, modifier: Modifier = Modifier, copied: Boolean = false) {
-    val rows = browser.suggestions(text)
+    val history = browser.history
+    // Read off the main thread, for each text and again after a change.
+    val visited by produceState(emptyList<Visit>(), text, history.changes) {
+        val query = text.trim().lowercase()
+        value = if (query.isEmpty()) emptyList() else history.suggestions(query, 8)
+    }
+    val rows = browser.suggestions(text, visited)
     val context = LocalContext.current
     // For a new tab, before anything is typed.
     val offer = copied && text.isEmpty()

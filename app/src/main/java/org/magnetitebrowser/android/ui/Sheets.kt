@@ -329,7 +329,7 @@ fun SiteSheet(browser: Browser, page: WebPage, onClose: () -> Unit) {
                 {
                     // For the whole site, in every tab; the page loads again.
                     val turn = {
-                        browser.blocker.allow(Address.site(page.url), on)
+                        browser.blocker.allow(Address.site(page.url), on, page.private)
                         page.reload()
                     }
                     SheetRow("Block Ads", painterResource(R.drawable.ic_space_shield), onClick = turn) {
@@ -428,10 +428,12 @@ fun FolderSheet(browser: Browser, space: Space, start: String, rename: (id: Stri
     val rows = space.pinned
     val row = rows.firstOrNull { it.item.id == path.last() }
     val folder = row?.item as? RowItem.Folder
-    // The folder is gone (deleted here, or on another device).
+    // The folder is gone (deleted here, or on another device): back to the
+    // nearest one on the way that is still there.
     LaunchedEffect(folder == null) {
         if (folder == null) {
-            if (path.size > 1) path = path.dropLast(1) else onClose()
+            val left = path.dropLastWhile { id -> rows.none { it.item.id == id && it.item is RowItem.Folder } }
+            if (left.isNotEmpty()) path = left else onClose()
         }
     }
     if (row == null || folder == null) return

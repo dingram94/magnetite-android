@@ -317,11 +317,15 @@ private fun Wide(browser: Browser, page: WebPage?, sidebar: Sidebar, onDownloads
 @Composable
 private fun PageView(browser: Browser, page: WebPage, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize()) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            // The view outlives what showed it last.
-            factory = { page.view.also { (it.parent as? ViewGroup)?.removeView(it) } },
-        )
+        // A tab's page can be made again (moved to another space, or its
+        // engine ended it): the new page's view takes the old one's place.
+        key(page) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                // The view outlives what showed it last.
+                factory = { page.view.also { (it.parent as? ViewGroup)?.removeView(it) } },
+            )
+        }
         page.failure?.let { failure ->
             Surface(Modifier.fillMaxSize()) {
                 Notice("This page cannot be opened", failure) {

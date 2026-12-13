@@ -31,9 +31,10 @@ sealed interface Suggestion {
 /**
  * What to offer for `text`: the address it is or a search for it first (the
  * other one next), then the open tabs, the chain's pages and the pages
- * visited that match, best first. Nothing for an empty text.
+ * `visited` that match (`BrowsingHistory.suggestions`), best first. Nothing
+ * for an empty text.
  */
-fun Browser.suggestions(text: String): List<Suggestion> {
+fun Browser.suggestions(text: String, visited: List<Visit>): List<Suggestion> {
     val query = text.trim().lowercase()
     if (query.isEmpty()) return emptyList()
     val search = Address.search(text, searchTemplate)?.let(Suggestion::Search)
@@ -65,7 +66,7 @@ fun Browser.suggestions(text: String): List<Suggestion> {
         }
     }
     rows += pages.sortedByDescending { it.second }.take(6).map { it.first }
-    rows += history.suggestions(query, 8).filter { it.url !in seen }.take(4).map(Suggestion::Visited)
+    rows += visited.filter { it.url !in seen }.take(4).map(Suggestion::Visited)
     return rows
 }
 

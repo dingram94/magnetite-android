@@ -54,7 +54,8 @@ class WebPage(
     private val activity: Activity,
     url: String,
     private val profile: String?,
-    private val private: Boolean,
+    /** Of a space that keeps nothing. */
+    val private: Boolean,
     private val host: Host,
     private val blocker: ContentBlocker,
     private val downloads: Downloads,

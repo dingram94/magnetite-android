@@ -302,7 +302,8 @@ internal class Carry(
                         val last = rows.lastOrNull()
                         if (last?.item?.id == item.id && last.depth == 0u) null else Place(null, null)
                     }
-                    edge && id != item.id && rows.subtree(item.id).none { it.item.id == id } -> Place(rows.parent(id), id)
+                    edge && id != item.id && rows.any { it.item.id == id } && rows.subtree(item.id).none { it.item.id == id } ->
+                        Place(rows.parent(id), id)
                     else -> rows.place(item.id, id)
                 }
                 if (place == null) {

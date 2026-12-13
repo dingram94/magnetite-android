@@ -437,8 +437,8 @@ private fun SpacesSettings(browser: Browser, go: (SettingsPlace) -> Unit, onBack
                 ReorderColumn(
                     spaces, key = { it.id }, scroll = scroll,
                     // It goes before the one that follows it now.
-                    onMove = { from, to ->
-                        val ids = spaces.map { it.id }.toMutableList()
+                    onMove = { shown, from, to ->
+                        val ids = shown.map { it.id }.toMutableList()
                         val moved = ids.removeAt(from)
                         browser.change { it.moveSpace(moved, ids.getOrNull(to)) }
                     },

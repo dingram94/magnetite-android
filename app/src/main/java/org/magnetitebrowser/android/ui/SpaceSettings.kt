@@ -72,14 +72,20 @@ fun SpaceSettings(browser: Browser, id: String, onPinned: () -> Unit, onBack: ()
     val spaces = browser.chainSpaces
     val space = spaces.firstOrNull { it.id == id }
     var name by remember(id) { mutableStateOf(space?.title.orEmpty()) }
+    /** The name was typed here: another device's rename does not count. */
+    var edited by remember(id) { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     val focus = LocalFocusManager.current
 
     /** The name typed, if it is one and another than the space has. */
     fun rename() {
         val title = name.trim()
-        if (space != null && title.isNotEmpty() && title != space.title) browser.change { it.rename(id, title) }
+        if (edited && space != null && title.isNotEmpty() && title != space.title) browser.change { it.rename(id, title) }
+        // Sent: from now on the field follows the space's name again.
+        edited = false
     }
+    // Renamed on another device while the field is as it was: it shows the new name.
+    LaunchedEffect(space?.title) { if (!edited) name = space?.title.orEmpty() }
     val leaving by rememberUpdatedState(::rename)
     DisposableEffect(id) { onDispose { leaving() } }
 
@@ -96,7 +102,10 @@ fun SpaceSettings(browser: Browser, id: String, onPinned: () -> Unit, onBack: ()
                 ) {
                     SpaceIcon(space, 24.dp)
                     FormField(
-                        name, { name = it }, "Name", Modifier.weight(1f), tag = "name",
+                        name, {
+                            name = it
+                            edited = true
+                        }, "Name", Modifier.weight(1f), tag = "name",
                         onDone = {
                             rename()
                             focus.clearFocus()

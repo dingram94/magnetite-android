@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.coroutines.resume
@@ -167,7 +168,7 @@ class Browser(
         val tab = Tab(space = space, url = url, origin = origin)
         tabs = listOf(tab) + tabs
         if (!inBackground) {
-            snapshot()
+            leaveFront()
             arrival = 0
             front = tab.id
             spaceId = tab.space
@@ -201,7 +202,7 @@ class Browser(
     fun show(tab: Tab) = show(tab, 0)
 
     private fun show(tab: Tab, from: Int) {
-        if (front != tab.id) snapshot()
+        if (front != tab.id) leaveFront()
         arrival = from
         spaceId = tab.space
         front = tab.id
@@ -264,8 +265,24 @@ class Browser(
 
     /** Back to the sidebar; the tab stays open. */
     fun showSidebar() {
-        snapshot()
+        leaveFront()
         front = null
+        save()
+    }
+
+    /**
+     * The tab in front leaves the screen: its picture for its card, and it
+     * counts as used until now (`archiveUnused`).
+     */
+    private fun leaveFront() {
+        snapshot()
+        val id = front ?: return
+        tabs = tabs.map { if (it.id == id) it.copy(used = System.currentTimeMillis()) else it }
+    }
+
+    /** The app leaves the screen, as another tab would take the place of the one in front. */
+    fun leaveScreen() {
+        leaveFront()
         save()
     }
 
@@ -287,27 +304,36 @@ class Browser(
      * Close `tab`. With `archived` it goes to the chain's archive, where
      * every device can bring it back; not when it only moves elsewhere.
      */
-    fun close(tab: Tab, archived: Boolean = true) {
-        if (archived) archive(tab)
-        tabs = tabs.filter { it.id != tab.id }
-        drop(tab.id)
-        snapshots.forget(tab.id)
-        if (front == tab.id) front = null
+    fun close(tab: Tab, archived: Boolean = true) = close(listOf(tab), archived)
+
+    /**
+     * Close the tabs `closing`. With `archived` they go to the chain's
+     * archive (`leavesRecord`), in one change the chain is told of once.
+     */
+    private fun close(closing: List<Tab>, archived: Boolean = true) {
+        // Before the pages go: a record takes the address its page has.
+        val recorded = if (archived) closing.filter(::leavesRecord) else emptyList()
+        if (recorded.isNotEmpty()) {
+            change { sync -> for (tab in recorded) sync.archiveClosed(tab.id, tab.space, tab.url, tab.title) }
+        }
+        val ids = closing.map { it.id }.toSet()
+        tabs = tabs.filter { it.id !in ids }
+        for (id in ids) {
+            drop(id)
+            snapshots.forget(id)
+        }
+        if (front in ids) front = null
         save()
     }
 
     /**
-     * A record of `tab` in the chain's archive. None for a private tab or
-     * one of a space that keeps nothing, none while Settings keeps the open
-     * tabs from the other devices, and none for a tab that shows a sidebar
-     * item: the item stays. None either for a page that is no web page: the
-     * tab keeps the last web address it had, so its loaded page says.
+     * Whether closing `tab` leaves a record in the chain's archive. None for
+     * a private tab or one of a space that keeps nothing, none while
+     * Settings keeps the open tabs from the other devices, and none for a
+     * tab that shows a sidebar item: the item stays. None either for a page
+     * that is no web page: the tab keeps the last web address it had, so its
+     * loaded page says.
      */
-    private fun archive(tab: Tab) {
-        if (leavesRecord(tab)) change { it.archiveClosed(tab.id, tab.space, tab.url, tab.title) }
-    }
-
-    /** Whether closing `tab` leaves a record in the chain's archive (`archive`). */
     private fun leavesRecord(tab: Tab): Boolean {
         if (!sync.joined || !sync.sharesTabs || tab.origin != null || isPrivate(tab)) return false
         val space = sync.sidebar?.spaces?.firstOrNull { it.id == tab.space } ?: return false
@@ -328,12 +354,12 @@ class Browser(
             sync.removeSpace(space.id)
             settle()
         }
-        open.forEach { close(it, archived = false) }
-        if (spaceId == space.id) spaces.firstOrNull { it.id != space.id }?.let { spaceId = it.id }
+        close(open, archived = false)
+        if (spaceId == space.id) spaces.firstOrNull { it.id != space.id && it.id != PRIVATE_SPACE.id }?.let { spaceId = it.id }
         save()
     }
 
-    fun closeAll(space: Space) = tabs(space).forEach { close(it) }
+    fun closeAll(space: Space) = close(tabs(space))
 
     // Tidying
 
@@ -353,7 +379,7 @@ class Browser(
         val hours = archiveAfterHours
         if (hours <= 0) return
         val limit = System.currentTimeMillis() - hours * 3_600_000L
-        tabs.filter { it.id != front && it.used < limit && leavesRecord(it) }.forEach { close(it) }
+        close(tabs.filter { it.id != front && it.used < limit && leavesRecord(it) })
     }
 
     /**
@@ -402,13 +428,11 @@ class Browser(
 
     /**
      * Make a change to the chain's sidebar (`Sync`), then tell the chain at
-     * once.
+     * once. The job ends once the chain was told.
      */
-    fun change(make: suspend (Sync) -> Unit) {
-        scope.launch {
-            make(sync)
-            shareTabs()
-        }
+    fun change(make: suspend (Sync) -> Unit): Job = scope.launch {
+        make(sync)
+        shareTabs()
     }
 
     /**
@@ -458,7 +482,7 @@ class Browser(
         repeat(2) {
             val taken = sync.exchange(listed()).toSet()
             if (taken.isEmpty()) return
-            tabs.filter { it.id in taken }.forEach { close(it, archived = false) }
+            close(tabs.filter { it.id in taken }, archived = false)
             sent = sent.filter { it.id !in taken }
             save()
         }
@@ -534,11 +558,16 @@ class Browser(
         return name
     }
 
-    /** The cookies and the site storage of every profile here; the engine's one of each where it has no profiles. */
-    private fun stores(): List<Pair<CookieManager, WebStorage>> {
+    /**
+     * The cookies and the site storage of every profile here, those of
+     * private spaces only `withPrivate`; the engine's one of each where it
+     * has no profiles.
+     */
+    private fun stores(withPrivate: Boolean = true): List<Pair<CookieManager, WebStorage>> {
         if (!profiles) return listOf(CookieManager.getInstance() to WebStorage.getInstance())
         val store = ProfileStore.getInstance()
-        return store.allProfileNames.mapNotNull(store::getProfile).map { it.cookieManager to it.webStorage }
+        return store.allProfileNames.filter { withPrivate || !it.startsWith(PRIVATE) }
+            .mapNotNull(store::getProfile).map { it.cookieManager to it.webStorage }
     }
 
     /** Erase cookies, logins and site storage of every space. */
@@ -559,12 +588,13 @@ class Browser(
     }
 
     /**
-     * The sites that keep something here, in any space, by name. Those with
+     * The sites that keep something here, in any space but a private one
+     * (whose pages leave nothing once the app ends), by name. Those with
      * site storage: the web engine does not tell which sites only set
      * cookies.
      */
     suspend fun websiteData(): List<String> =
-        stores().flatMap { origins(it.second) }.map(Address::site).distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
+        stores(withPrivate = false).flatMap { origins(it.second) }.map(Address::site).distinct().sortedWith(String.CASE_INSENSITIVE_ORDER)
 
     /** Erase what `site` keeps here, in every space: its storage and its cookies; its pages load again. */
     suspend fun clearWebsiteData(site: String) {
@@ -578,13 +608,23 @@ class Browser(
         pages.values.filter { it.url.toUri().host.orEmpty().endsWith(site) }.forEach { it.reload() }
     }
 
-    /** Let every cookie the engine sends to `origin` run out, as set for its host and for its domain. */
+    /**
+     * Let every cookie the engine sends to `origin` run out: set for its
+     * host, or for a domain above it (`www.example.org`, `example.org`).
+     * Over https as secure ones: the engine replaces a `__Secure-` or
+     * `__Host-` cookie only with a secure one.
+     */
     private fun expireCookies(cookies: CookieManager, origin: String) {
-        val host = origin.toUri().host ?: return
+        val uri = origin.toUri()
+        val host = uri.host ?: return
+        val secure = if (uri.scheme == "https") "; Secure" else ""
+        val domains = generateSequence(host) { it.substringAfter('.', "") }.takeWhile { '.' in it }.toList()
         val names = cookies.getCookie(origin)?.split(";").orEmpty().map { it.substringBefore("=").trim() }.filter { it.isNotEmpty() }
         for (name in names) {
-            cookies.setCookie(origin, "$name=; Max-Age=0; Path=/")
-            cookies.setCookie(origin, "$name=; Max-Age=0; Path=/; Domain=.${host.removePrefix("www.")}")
+            cookies.setCookie(origin, "$name=; Max-Age=0; Path=/$secure")
+            // Set for its host only, never for a domain.
+            if (name.startsWith("__Host-")) continue
+            for (domain in domains) cookies.setCookie(origin, "$name=; Max-Age=0; Path=/; Domain=.$domain$secure")
         }
     }
 
@@ -598,7 +638,9 @@ class Browser(
     fun snapshot() {
         val tab = frontTab ?: return
         val page = pages[tab.id] ?: return
-        if (page.failure == null && page.painted) snapshots.take(page.view, tab.id, kept = !isPrivate(tab))
+        // Not on disk for a space that keeps nothing: the phone's private one, or a chain's.
+        val kept = spaces.firstOrNull { it.id == tab.space }?.ephemeral == false
+        if (page.failure == null && page.painted) snapshots.take(page.view, tab.id, kept)
     }
 
     private fun save() {

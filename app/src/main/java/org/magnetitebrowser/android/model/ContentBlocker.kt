@@ -47,6 +47,8 @@ class ContentBlocker(context: Context, private val prefs: SharedPreferences, pri
     /** Sites that load everything (`Address.site`). */
     var allowed by mutableStateOf(prefs.getStringSet(ALLOWED, null)?.toSet().orEmpty())
         private set
+    /** Sites a private page let load everything: until the app ends, never written. */
+    private var allowedForNow by mutableStateOf(setOf<String>())
     /** The lists offered, with when each was downloaded. */
     var offered by mutableStateOf(listOf<FilterList>())
         private set
@@ -70,10 +72,13 @@ class ContentBlocker(context: Context, private val prefs: SharedPreferences, pri
     private var served = false
 
     init {
-        offered = filterLists(dir)
         val ids = lists
         scope.launch {
-            val made = withContext(Dispatchers.IO) { runCatching { requestBlocker(dir, ids) }.getOrNull() }
+            // Blocking off: the engine is made once it is turned on (`enable`).
+            val (kept, made) = withContext(Dispatchers.IO) {
+                filterLists(dir) to if (enabled) runCatching { requestBlocker(dir, ids) }.getOrNull() else null
+            }
+            offered = kept
             if (engine == null) engine = made
             publish()
             ready.countDown()
@@ -86,6 +91,7 @@ class ContentBlocker(context: Context, private val prefs: SharedPreferences, pri
      * the web engine's threads, never for the page's own address.
      */
     fun blocks(url: String, page: String, kind: String, method: String): Boolean {
+        if (!enabled) return false
         // At start only: the pages restored ask before the engine is made.
         if (ready.count > 0) ready.await(3, TimeUnit.SECONDS)
         val rules = rules ?: return false
@@ -99,7 +105,7 @@ class ContentBlocker(context: Context, private val prefs: SharedPreferences, pri
         refreshIfDue()
     }
 
-    fun isAllowed(url: String) = Address.site(url) in allowed
+    fun isAllowed(url: String) = Address.site(url).let { it in allowed || it in allowedForNow }
 
     // Settings
 
@@ -116,10 +122,19 @@ class ContentBlocker(context: Context, private val prefs: SharedPreferences, pri
         refresh(remake = true)
     }
 
-    /** Let `site` load everything (`allow`), or block there again. */
-    fun allow(site: String, allow: Boolean) {
-        allowed = if (allow) allowed + site else allowed - site
-        prefs.edit { putStringSet(ALLOWED, allowed) }
+    /**
+     * Let `site` load everything (`allow`), or block there again. Asked
+     * from a private page (`private`), it loads everything only until the
+     * app ends, and Settings does not list it.
+     */
+    fun allow(site: String, allow: Boolean, private: Boolean = false) {
+        if (allow && private) {
+            allowedForNow = allowedForNow + site
+        } else {
+            allowedForNow = allowedForNow - site
+            allowed = if (allow) allowed + site else allowed - site
+            prefs.edit { putStringSet(ALLOWED, allowed) }
+        }
         publish()
     }
 
@@ -147,7 +162,7 @@ class ContentBlocker(context: Context, private val prefs: SharedPreferences, pri
                 engine = withContext(Dispatchers.IO) { runCatching { requestBlocker(dir, ids) }.getOrNull() }
                 publish()
             }
-            offered = filterLists(dir)
+            offered = withContext(Dispatchers.IO) { filterLists(dir) }
             busy = false
             // The lists changed again meanwhile.
             if (ids != lists) refresh(remake = true)
@@ -156,7 +171,7 @@ class ContentBlocker(context: Context, private val prefs: SharedPreferences, pri
 
     /** What the pages ask from now on. */
     private fun publish() {
-        rules = engine?.takeIf { enabled }?.let { Rules(it, allowed) }
+        rules = engine?.takeIf { enabled }?.let { Rules(it, allowed + allowedForNow) }
     }
 
     private companion object {

@@ -33,11 +33,28 @@ class Snapshots(context: Context) {
     private val disk = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
-    /** The picture of the page of tab `id`, if one was taken. */
+    /**
+     * The picture of the page of tab `id`, if one was taken. One kept from
+     * an earlier start is read from the cache off the main thread: none
+     * until then.
+     */
     fun image(id: String): ImageBitmap? {
         taken // Read, so the caller draws again when a picture was taken.
         unkept[id]?.let { return it }
-        return loaded.getOrPut(id) { BitmapFactory.decodeFile(file(id).path)?.asImageBitmap() }
+        if (loaded.containsKey(id)) return loaded[id]
+        // Asked for once: none (yet), until the cache answers.
+        loaded[id] = null
+        disk.execute {
+            val read = BitmapFactory.decodeFile(file(id).path)?.asImageBitmap() ?: return@execute
+            main.post {
+                // Not if the tab closed, or a newer picture was taken meanwhile.
+                if (loaded.containsKey(id) && loaded[id] == null) {
+                    loaded[id] = read
+                    taken++
+                }
+            }
+        }
+        return null
     }
 
     /**
