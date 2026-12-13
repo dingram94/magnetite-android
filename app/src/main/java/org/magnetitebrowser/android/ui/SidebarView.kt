@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -169,14 +170,25 @@ fun SidebarView(
     var newSpaceShown by remember { mutableStateOf(false) }
     var spacesShown by remember { mutableStateOf(false) }
 
-    // A page swiped to is the space in front; a space picked otherwise is swiped to.
+    /** A finger moved the pages since they last settled: the page they settle on is the space in front. */
+    var swiped by remember { mutableStateOf(false) }
+    // A page swiped to is the space in front; a space picked otherwise is
+    // swiped to. Only a finger's swipe picks a space: a switch picked
+    // otherwise and cut short by the next one can stop near another page.
     LaunchedEffect(pager) {
+        launch {
+            pager.interactionSource.interactions.collect { if (it is DragInteraction.Start) swiped = true }
+        }
         snapshotFlow { pager.settledPage }.collect { page ->
+            if (!swiped) return@collect
+            swiped = false
             browser.spaces.getOrNull(page)?.takeIf { it.id != browser.space.id }?.let(browser::show)
         }
     }
     LaunchedEffect(front) {
-        if (front != pager.currentPage) pager.animateScrollToPage(front)
+        swiped = false
+        // Also when the switch before was cut short between two pages.
+        if (front != pager.currentPage || pager.currentPageOffsetFraction != 0f) pager.animateScrollToPage(front)
     }
 
     Column(Modifier.fillMaxSize().spaceWash(browser.space).windowInsetsPadding(insets)) {
